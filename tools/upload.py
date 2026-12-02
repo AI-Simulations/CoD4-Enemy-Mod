@@ -10,7 +10,8 @@ body = {"snippet": {"title": "All Ghillied Up, but you are the enemy | CoD4 play
     "description": "Call of Duty 4's Ghillied Up, played as Zakhaev's guards. Price and MacMillan are the AI; every enemy soldier in the mission is you. "
         "When your soldier dies you take over the next one, until both snipers are down.\n\n"
         "Made with a mod for Call of Duty 4: Modern Warfare (single player) that swaps the mission scripts. Takes on Veteran and Hardened.\n"
-        "Gameplay played by a scripted bot through the mod; captions added in editing. Game audio only.",
+        "Gameplay played by a scripted bot through the mod; captions added in editing. Game audio only.\n\n"
+        "Download the mod and its source: https://github.com/AI-Simulations/CoD4-Enemy-Mod",
     "tags": ["Call of Duty 4", "CoD4", "All Ghillied Up", "Modern Warfare", "mod", "play as the enemy", "Pripyat", "Price", "MacMillan"],
     "categoryId": "20", "defaultLanguage": "en", "defaultAudioLanguage": "en"},
     "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}

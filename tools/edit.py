@@ -53,8 +53,9 @@ part("t5", 27.0, 33.0, [("A ghillie suit in the red dot.", 0.3, 3.2)], lost=0)
 part("t5", 31.4, 33.2, [("REPLAY", 0.1, 4.2, "h*0.08", 40)], speed=0.4, fade_in=0.05, fade_out=0.3)
 part("t5", 33.0, 44.6, [("One sniper down. MacMillan is still out there.", 0.6, 4.2)], lost=0)
 part("t5", 44.6, 51.8, [("He gets the next soldier...", 0.2, 2.6), ("...but not the one after.", 3.4, 2.6)], lost=1, fade_out=0.8)
-card([("Every soldier you meet in the mission is you.", 0.3, 3.4, "h*0.40", 54), ("Mod: play Call of Duty 4 as the enemy, 13 more missions.", 3.9, 3.6, "h*0.40", 46),
-      ("Gameplay played by a scripted bot through the mod.", 3.9, 3.6, "h*0.52", 34)], 8.0, "t6", 107.0)
+card([("Every soldier you meet in the mission is you.", 0.3, 3.4, "h*0.40", 54), ("Mod: play Call of Duty 4 as the enemy, 14 more missions.", 3.9, 6.1, "h*0.40", 46),
+      ("Gameplay played by a scripted bot through the mod.", 3.9, 6.1, "h*0.50", 34),
+      ("github.com/AI-Simulations/CoD4-Enemy-Mod", 3.9, 6.1, "h*0.60", 52)], 10.0, "t6", 105.0)
 
 lst = os.path.join(TMP, "list.txt")
 open(lst, "w").write("".join("file '%s'\n" % p.replace("\\", "/") for p in parts))

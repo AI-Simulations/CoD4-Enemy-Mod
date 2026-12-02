@@ -1,6 +1,6 @@
 # cod4-mod: play Call of Duty 4 (single player 1.7) as the enemy
 
-Video: [All Ghillied Up, but you are the enemy](https://youtu.be/En0WvR7tg8U)
+Video: [All Ghillied Up, but you are the enemy](https://youtu.be/j3uNsRhLxpI)
 
 **Install:** download the release zip, copy `d3d9.dll` and the `enemy` folder into the game folder (next to iw3sp.exe). Remove both to uninstall.
 
