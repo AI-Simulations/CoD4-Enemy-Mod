@@ -1,0 +1,12 @@
+build/
+dump/
+enemy/
+test/game/
+test/out/
+test/logs/
+test/takes/
+test/plan.json
+video/
+.codegraph/
+__pycache__/
+*.zip

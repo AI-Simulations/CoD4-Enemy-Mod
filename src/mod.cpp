@@ -1,0 +1,219 @@
+// Call of Duty 4 single player 1.7: "play as the enemy". Loaded as d3d9.dll by iw3sp.exe.
+//  - feeds the game patched scripts from <game>\enemy\<map>\ while dvar cod4mod_enemy is 1
+//  - gives those scripts what the engine does not offer (see command())
+//  - adds the "Play as" row to the mission select's difficulty window (menu.cpp)
+#include <windows.h>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include "MinHook.h"
+#include "mod.h"
+
+#ifdef COD4MOD_TEST
+void botCommand(const char*); double recordTime();
+#endif
+
+namespace {
+constexpr unsigned kEntities = 0xC81418, kEntitySize = 0x274, kFlags = 0x130, kSentient = 0x108, kHandlers = 0x6DE8F0, kHandlerSize = 0x2C;
+constexpr int kRawFile = 0x1F, kTriggerMultiple = 4, kAxis = 1, kAllies = 2;
+struct RawFile { const char* name; int len; const char* buffer; };
+struct Dvar { const char *name, *description; unsigned short flags; unsigned char type; bool modified; union { bool enabled; int integer; const char* string; } current; };
+const auto findDvar = reinterpret_cast<Dvar* (*)(const char*)>(0x587B00);
+const auto findAsset = reinterpret_cast<RawFile* (*)(int, const char*)>(0x45AD10);
+
+std::string gameDir;
+std::map<std::string, std::string> loaded; // script text: the game keeps pointing at it
+
+int dvarInt(const char* name) {
+    const Dvar* d = findDvar(name);
+    return !d ? 0 : d->type == 7 ? atoi(d->current.string) : d->type == 0 ? d->current.enabled : d->current.integer;
+}
+std::string dvarString(const char* name) {
+    const Dvar* d = findDvar(name);
+    return d && d->type == 7 && d->current.string ? d->current.string : "";
+}
+int* entity(unsigned n) { return reinterpret_cast<int*>(kEntities + n * kEntitySize); }
+int& field(int* e, unsigned offset) { return *reinterpret_cast<int*>(reinterpret_cast<char*>(e) + offset); }
+
+// The crosshair turns red over an enemy: it would give the hidden snipers away.
+void redCrosshair(bool on) {
+    if (Dvar* d = findDvar("cg_crosshairEnemyColor")) d->current.enabled = on;
+}
+
+// The console's cheats (god, notarget, give all...) work in every mission, however it was started or loaded.
+void allowCheats() {
+    if (Dvar* d = findDvar("sv_cheats")) d->current.enabled = true;
+}
+
+RawFile* __cdecl findScript(int type, const char* name) {
+    allowCheats();
+    redCrosshair(dvarInt("cod4mod_enemy") != 1);
+    if (dvarInt("cod4mod_enemy") == 1) {
+        const std::string path = gameDir + "enemy\\" + dvarString("mapname") + "\\" + name;
+        FILE* f = nullptr;
+        if (!fopen_s(&f, path.c_str(), "rb")) {
+            std::string text;
+            char part[4096];
+            while (const size_t n = fread(part, 1, sizeof part, f)) text.append(part, n);
+            fclose(f);
+            std::string& keep = loaded[name];
+            keep = text;
+            static std::map<std::string, RawFile> files;
+            RawFile& r = files[name];
+            r = {loaded.find(name)->first.c_str(), static_cast<int>(keep.size()), keep.c_str()};
+            modLog("[mod] script " + std::string(name) + " from " + path + "\n");
+            return &r;
+        }
+    }
+    return findAsset(type, name);
+}
+
+// The enemy must not set off what waits for the player: the mission's triggers belong to the AI hero.
+void (*touchMultiple)(int*, int*, int);
+void __cdecl onTouchMultiple(int* trigger, int* other, int a) {
+    if (other == entity(0)) {
+        const int sentient = field(other, kSentient);
+        if (sentient && *reinterpret_cast<int*>(sentient + 4) == kAxis) return;
+    }
+    touchMultiple(trigger, other, a);
+}
+
+// An enemy game stays out of the campaign's save files: the normal scripts could not continue it.
+void* writeSave;
+int __cdecl enemyGame() { return dvarInt("cod4mod_enemy") == 1; }
+__declspec(naked) void onWriteSave() {
+    __asm {
+        pushad
+        call enemyGame
+        test eax, eax
+        popad
+        jnz skip
+        jmp writeSave
+    skip:
+        ret
+    }
+}
+
+// The loading film is told by the sniper: the enemy gets a black one.
+void* (WINAPI* binkOpen)(const char*, unsigned);
+void* WINAPI onBinkOpen(const char* path, unsigned flags) {
+    if (path && !(flags & 0x04800000) && enemyGame()) {
+        const std::string film = path;
+        const size_t load = film.rfind("_load.bik");
+        if (load != std::string::npos) {
+            modLog("[mod] film " + film + "\n");
+            return binkOpen((film.substr(0, film.find_last_of("\\/") + 1) + "black.bik").c_str(), flags);
+        }
+    }
+    return binkOpen(path, flags);
+}
+
+const char* scriptString(int param) {
+    unsigned id;
+    __asm {
+        mov eax, param
+        mov ecx, 0x558440
+        call ecx
+        mov id, eax
+    }
+    return id ? *reinterpret_cast<const char**>(0xFDBBC4) + id * 12 + 4 : "";
+}
+void command(int* e, const char* what) {
+    const int sentient = field(e, kSentient);
+    if (!strcmp(what, "axis") || !strcmp(what, "allies")) {
+        if (sentient) *reinterpret_cast<int*>(sentient + 4) = *what == 'a' && what[1] == 'x' ? kAxis : kAllies;
+    } else if (!strcmp(what, "keep_alive")) field(e, kFlags) |= 2; // no damage takes the last point of health
+    else if (!strcmp(what, "mortal")) field(e, kFlags) &= ~2;
+}
+// Both logstring builtins are empty in the game: a function that logs, and a method that runs a command.
+void __cdecl logFunction() {
+    const char* s = scriptString(0);
+    if (!strncmp(s, "cmd:", 4)) addText(s + 4);
+    else if (!strcmp(s, "crosshair")) redCrosshair(false);
+#ifdef COD4MOD_TEST
+    else if (!strncmp(s, "bot ", 4)) botCommand(s);
+    else if (recordTime() >= 0) modLog("@" + std::to_string(recordTime()) + " [gsc] " + std::string(s) + "\n");
+#endif
+    else modLog("[gsc] " + std::string(s) + "\n");
+}
+void __cdecl logMethod(unsigned ref) {
+    if (!(ref >> 16)) command(entity(ref & 0xFFFF), scriptString(0));
+}
+
+void patch(unsigned address, const void* data, size_t size) {
+    DWORD old;
+    VirtualProtect(reinterpret_cast<void*>(address), size, PAGE_EXECUTE_READWRITE, &old);
+    memcpy(reinterpret_cast<void*>(address), data, size);
+    VirtualProtect(reinterpret_cast<void*>(address), size, old, &old);
+}
+void patchPointer(unsigned address, const void* value) { patch(address, &value, 4); }
+
+bool supported() { // iw3sp.exe 1.7
+    return reinterpret_cast<unsigned>(GetModuleHandleA(nullptr)) == 0x400000 && !IsBadReadPtr(reinterpret_cast<void*>(0x6A974A), 4) &&
+        !strcmp(reinterpret_cast<const char*>(0x6A9630), "%s.gsc") && *reinterpret_cast<unsigned*>(kHandlers + kTriggerMultiple * kHandlerSize + 0xC) == 0x4EBF70;
+}
+void install() {
+    char path[MAX_PATH];
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    gameDir = path;
+    gameDir.resize(gameDir.rfind('\\') + 1);
+    const int call = reinterpret_cast<int>(findScript) - (0x54A653 + 5);
+    patch(0x54A654, &call, 4);
+    touchMultiple = *reinterpret_cast<decltype(touchMultiple)*>(kHandlers + kTriggerMultiple * kHandlerSize + 0xC);
+    patchPointer(kHandlers + kTriggerMultiple * kHandlerSize + 0xC, onTouchMultiple);
+    patchPointer(0x6DDD68 + 4, logFunction);
+    patchPointer(0x680DA4 + 4, logMethod);
+    MH_Initialize();
+    if (MH_CreateHook(reinterpret_cast<void*>(0x4FB6E0), reinterpret_cast<void*>(onWriteSave), &writeSave) == MH_OK) MH_EnableHook(reinterpret_cast<void*>(0x4FB6E0));
+    const unsigned char ret = 0xC3; // quitting frees every console variable's text, and can loop forever there: Windows frees it anyway
+    patch(0x587CE0, &ret, 1);
+    binkOpen = *reinterpret_cast<decltype(binkOpen)*>(0x65D330);
+    patchPointer(0x65D330, onBinkOpen);
+    installMenu();
+#ifdef COD4MOD_TEST
+    installTestHooks();
+#endif
+}
+} // namespace
+
+void addText(const char* text) {
+    static std::string line;
+    line = std::string(text) + "\n";
+    const char* s = line.c_str();
+    __asm {
+        mov eax, s
+        xor ecx, ecx
+        mov edx, 0x530320
+        call edx
+    }
+}
+bool hasEnemyMode(const std::string& map) { return !map.empty() && GetFileAttributesA((gameDir + "enemy\\" + map).c_str()) != INVALID_FILE_ATTRIBUTES; }
+std::string gameDvar(const char* name) { return dvarString(name); }
+#ifndef COD4MOD_TEST
+void modLog(const std::string&) {}
+#endif
+
+extern "C" void* WINAPI proxyDirect3DCreate9(UINT sdk) {
+    static void* (WINAPI * real)(UINT) = [] {
+        wchar_t path[MAX_PATH];
+        const UINT n = GetSystemDirectoryW(path, MAX_PATH - 10);
+        wcscpy_s(path + n, MAX_PATH - n, L"\\d3d9.dll");
+#ifdef COD4MOD_TEST
+        GetEnvironmentVariableW(L"COD4MOD_TEST_D3D9", path, MAX_PATH); // DXVK: no D3D9 on the hidden desktop
+#endif
+        const HMODULE lib = LoadLibraryW(path);
+        return reinterpret_cast<void* (WINAPI*)(UINT)>(lib ? GetProcAddress(lib, "Direct3DCreate9") : nullptr);
+    }();
+    static const bool once = (supported() ? install() : void(), true);
+    (void)once;
+    void* d3d = real ? real(sdk) : nullptr;
+#ifdef COD4MOD_TEST
+    testCreate(d3d);
+#endif
+    return d3d;
+}
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, void*) {
+    if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(module);
+    return TRUE;
+}
