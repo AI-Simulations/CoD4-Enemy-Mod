@@ -487,7 +487,7 @@ armor_broken()
 	level endon( "surv_over" );
 	log_line( "armor broken" );
 	label = level.hud[ "armor_label" ];
-	note = hud_elem( "left", "bottom", "left", 88, -214, "default", 1.4, ( 1, 0.3, 0.25 ) ); // over the armor bar
+	note = hud_elem( "left", "bottom", "left", 52, -214, "default", 1.4, ( 1, 0.3, 0.25 ) ); // over the armor bar
 	note settext( "ARMOR BROKEN" );
 	for ( i = 0; i < 6; i++ )
 	{
@@ -1049,17 +1049,17 @@ hud_init()
 	// bottom left, clear of CoD4's own HUD there: the action slots (grenade launcher / shotgun attachment, C4, claymore,
 	// night vision; x 4-32, up to 138 from the bottom), the stance figure (x 90-170, the bottom 70) and the sprint meter
 	// above CoD4's dpad slots (left, bottom -138 to -8), whose GL and C4 icons and counts reach x 64
-	level.hud[ "armor_label" ] = hud_elem( "left", "bottom", "left", 44, -198, "default", 1.4, ( 0.6, 0.8, 1 ) );
+	level.hud[ "armor_label" ] = hud_elem( "left", "bottom", "left", 8, -198, "default", 1.4, ( 0.6, 0.8, 1 ) );
 	level.hud[ "armor_label" ] settext( "Armor" );
-	level.hud[ "armor_back" ] = hud_bar( "left", "bottom", 88, -198, 108, 6, ( 0, 0, 0 ), 0.6 );
-	level.hud[ "armor_bar" ] = hud_bar( "left", "bottom", 88, -198, 108, 6, ( 0.5, 0.75, 1 ), 0.9 );
-	level.hud[ "cash_label" ] = hud_elem( "left", "bottom", "left", 44, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "armor_back" ] = hud_bar( "left", "bottom", 52, -198, 108, 6, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "armor_bar" ] = hud_bar( "left", "bottom", 52, -198, 108, 6, ( 0.5, 0.75, 1 ), 0.9 );
+	level.hud[ "cash_label" ] = hud_elem( "left", "bottom", "left", 8, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
 	level.hud[ "cash_label" ] settext( "$" );
-	level.hud[ "cash" ] = hud_elem( "left", "bottom", "left", 58, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
-	level.hud[ "rank_icon" ] = hud_elem( "left", "bottom", "left", 44, -155, "default", 1, ( 1, 1, 1 ) );
-	level.hud[ "rank" ] = hud_elem( "left", "bottom", "left", 74, -162, "default", 1.4, gold );
-	level.hud[ "xp_back" ] = hud_bar( "left", "bottom", 74, -149, 116, 4, ( 0, 0, 0 ), 0.6 );
-	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 74, -149, 1, 4, gold, 0.9 );
+	level.hud[ "cash" ] = hud_elem( "left", "bottom", "left", 22, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "rank_icon" ] = hud_elem( "left", "bottom", "left", 8, -155, "default", 1, ( 1, 1, 1 ) );
+	level.hud[ "rank" ] = hud_elem( "left", "bottom", "left", 38, -162, "default", 1.4, gold );
+	level.hud[ "xp_back" ] = hud_bar( "left", "bottom", 38, -149, 116, 4, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 38, -149, 1, 4, gold, 0.9 );
 	level.hud[ "revives" ] = hud_elem( "right", "bottom", "right", -12, -86, "default", 1.4, ( 0.6, 1, 0.75 ) ); // MW3's perk text green: nothing wrong
 	level.hud[ "revives" ] settext( "Self-revive ready" );
 	level.hud[ "revive_icon" ] = hud_elem( "right", "bottom", "right", -12, -106, "default", 1, ( 1, 1, 1 ) );

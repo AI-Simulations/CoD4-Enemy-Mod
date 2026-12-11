@@ -1,0 +1,99 @@
+{
+ "seconds": 43,
+ "args": [
+  "+set",
+  "r_mode",
+  "1280x720",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 600000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   27.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd cash 50000"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 1"
+  ],
+  [
+   29.5,
+   "+activate"
+  ],
+  [
+   30.3,
+   "-activate"
+  ],
+  [
+   31,
+   "test_mouse 112 214 1"
+  ],
+  [
+   31.6,
+   "test_mouse 112 192 1"
+  ],
+  [
+   32.2,
+   "test_key 27 1"
+  ],
+  [
+   33,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   33.6,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd buy 19"
+  ],
+  [
+   34.2,
+   "weapnext"
+  ],
+  [
+   36.5,
+   "test_shot"
+  ],
+  [
+   37,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 2"
+  ],
+  [
+   37.6,
+   "+activate"
+  ],
+  [
+   38.4,
+   "-activate"
+  ],
+  [
+   39,
+   "test_mouse 112 104 1"
+  ],
+  [
+   39.6,
+   "test_key 27 1"
+  ],
+  [
+   41,
+   "test_shot"
+  ]
+ ]
+}

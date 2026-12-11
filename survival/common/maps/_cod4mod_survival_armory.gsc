@@ -142,7 +142,7 @@ init()
 		crate.surv_way = way;
 		level.surv_armories[ a ] = crate;
 	}
-	level.surv_hint = maps\_cod4mod_survival::big_elem( 135, 1.2, "", ( 1, 1, 1 ) ); // under CoD4's use-hint icon and text
+	level.surv_hint = maps\_cod4mod_survival::big_elem( 42, 1.2, "", ( 1, 1, 1 ) ); // centred under the crosshair, above CoD4's use prompt (70 to 100)
 	level.surv_hint.alpha = 0;
 	level.surv_hint_text = "";
 	level.player thread proximity();
@@ -208,7 +208,7 @@ proximity()
 		if ( isdefined( self.surv_menu ) )
 			continue;
 		c = undefined;
-		if ( !isdefined( self.surv_downed ) ) // no armory from the ground
+		if ( !isdefined( self.surv_downed ) && !isdefined( self.surv_marking ) ) // no armory from the ground or while marking a strike
 			c = self near_armory();
 		if ( !isdefined( c ) )
 		{
@@ -485,7 +485,8 @@ airstrike()
 	while ( isdefined( p.surv_menu ) )
 		wait 0.05;
 	wait 0.3;
-	h = maps\_cod4mod_survival::big_elem( 60, 1.2, "AIRSTRIKE: aim at the target and press FIRE", ( 1, 0.6, 0.4 ) );
+	h = maps\_cod4mod_survival::big_elem( 42, 1.2, "AIRSTRIKE: aim and press FIRE", ( 1, 0.6, 0.4 ) ); // where the armory hint is (hidden meanwhile)
+	p.surv_marking = true;
 	spot = undefined;
 	for ( t = 0; t < 15; t += 0.05 )
 	{
@@ -500,6 +501,7 @@ airstrike()
 		wait 0.05;
 	}
 	h destroy();
+	p.surv_marking = undefined;
 	if ( !isdefined( spot ) )
 	{
 		// no mark: the strike goes to the nearest group of enemies
