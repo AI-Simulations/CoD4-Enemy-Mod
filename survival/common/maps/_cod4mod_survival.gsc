@@ -409,6 +409,7 @@ armor_think()
 		if ( isdefined( attacker ) && isai( attacker ) && isdefined( attacker.weapon ) && ( type == "MOD_RIFLE_BULLET" || type == "MOD_PISTOL_BULLET" ) )
 		{
 			mw3 = mw3_hit( attacker.weapon, distance( attacker.origin, self.origin ) );
+			log_line( "hit from " + int( distance( attacker.origin, self.origin ) ) + " " + attacker.weapon );
 			if ( isdefined( mw3 ) )
 			{
 				amount = mw3;
@@ -750,7 +751,7 @@ wave_line( wave )
 intro_wait()
 {
 	// MW3: the first wave waits until the player is ready: he moves, or holds Use away from a crate. No time-out.
-	hint = big_elem( -152, 1.2, "Move, press F5 or hold USE to start", ( 1, 1, 1 ) ); // above the splashes
+	hint = big_elem( -152, 1.2, "Move, press F5 or hold [{+activate}] to start", ( 1, 1, 1 ) ); // above the splashes
 	setdvar( "cod4mod_surv_ready", "0" );
 	wait 1;
 	start = level.player.origin;
@@ -794,29 +795,39 @@ wave_reward( wave )
 	for ( i = 0; i < parts.size; i++ )
 		total += parts[ i ];
 	log_line( "wave " + wave + " reward " + total + " time " + time + " kills " + p.surv_wave_kills + " acc " + acc + " damage " + p.surv_wave_damage );
-	wait 1.5;
+	log_line( "wave bonus table starts at " + gettime() );
+	wait 0.3; // MW3's list ticks in fast: the whole table in about a second, a short hold, then a fade
 	names = strtok( "Time bonus,Wave bonus,Kills,Headshots,Accuracy,Damage taken", "," );
 	panel = [];
-	back = hud_bar( "center", "middle", -110, -84, 220, 168, ( 0, 0, 0 ), 0.55 );
+	// right of the middle, beside the wave-end splash (which sits on the centre line) and clear of the crosshair
+	back = hud_bar( "center", "middle", 104, -84, 200, 168, ( 0, 0, 0 ), 0.55 );
 	panel[ panel.size ] = back;
-	panel[ panel.size ] = big_elem( -150, 1.3, "Wave bonus", ( 1, 0.82, 0.35 ) );
+	head = big_elem( -150, 1.3, "Wave bonus", ( 1, 0.82, 0.35 ) );
+	head.x = 204;
+	panel[ panel.size ] = head;
 	for ( i = 0; i < names.size; i++ )
 	{
 		y = -128 + i * 18;
-		l = hud_elem( "center", "middle", "left", -100, y, "default", 1.25, ( 0.85, 0.85, 0.85 ) );
+		l = hud_elem( "center", "middle", "left", 112, y, "default", 1.25, ( 0.85, 0.85, 0.85 ) );
 		l settext( names[ i ] );
-		v = hud_elem( "center", "middle", "right", 100, y, "default", 1.25, ( 0.55, 1, 0.55 ) );
+		v = hud_elem( "center", "middle", "right", 296, y, "default", 1.25, ( 0.55, 1, 0.55 ) );
 		v.label = &"SCRIPT_PLUS";
 		v setvalue( parts[ i ] );
 		l.sort = 26;
 		v.sort = 26;
 		panel[ panel.size ] = l;
 		panel[ panel.size ] = v;
-		wait 0.15;
+		l.alpha = 0;
+		v.alpha = 0;
+		l fadeovertime( 0.12 );
+		v fadeovertime( 0.12 );
+		l.alpha = 1;
+		v.alpha = 1;
+		wait 0.08;
 	}
-	t = hud_elem( "center", "middle", "left", -100, -16, "objective", 1.4, ( 1, 1, 1 ) );
+	t = hud_elem( "center", "middle", "left", 112, -16, "objective", 1.4, ( 1, 1, 1 ) );
 	t settext( "Total" );
-	v = hud_elem( "center", "middle", "right", 100, -16, "objective", 1.4, ( 0.55, 1, 0.55 ) );
+	v = hud_elem( "center", "middle", "right", 296, -16, "objective", 1.4, ( 0.55, 1, 0.55 ) );
 	v.label = &"SCRIPT_PLUS";
 	v setvalue( total );
 	t.sort = 26;
@@ -824,7 +835,14 @@ wave_reward( wave )
 	panel[ panel.size ] = t;
 	panel[ panel.size ] = v;
 	give_xp( total, "wave" );
-	wait 4;
+	log_line( "wave bonus table full at " + gettime() );
+	wait 3;
+	for ( i = 0; i < panel.size; i++ )
+	{
+		panel[ i ] fadeovertime( 0.4 );
+		panel[ i ].alpha = 0;
+	}
+	wait 0.4;
 	for ( i = 0; i < panel.size; i++ )
 		panel[ i ] destroy();
 }
@@ -1044,7 +1062,7 @@ hud_init()
 	level.hud[ "timer" ] = hud_elem( "center", "top", "center", 0, 56, "default", 1.5, gold );
 	level.hud[ "timer" ].alpha = 0;
 	level.hud[ "ready" ] = hud_elem( "center", "top", "center", 0, 74, "default", 1.3, ( 0.8, 0.8, 0.8 ) );
-	level.hud[ "ready" ] settext( "Press F5 or hold USE to start the next wave" );
+	level.hud[ "ready" ] settext( "Press F5 or hold [{+activate}] to start the next wave" );
 	level.hud[ "ready" ].alpha = 0;
 	// bottom left, clear of CoD4's own HUD there: the action slots (grenade launcher / shotgun attachment, C4, claymore,
 	// night vision; x 4-32, up to 138 from the bottom), the stance figure (x 90-170, the bottom 70) and the sprint meter

@@ -65,6 +65,11 @@ crosshair, hit markers with their tick on every hit, wave start/end splashes and
 headshots, accuracy, damage taken). The minimap's markers are placed by the DLL every frame from the
 current view (the script sends world positions, "mmw"): at most one frame behind the view (it was up to 3 frames / 109 ms).
 F5 (read by the DLL, no rebinding) or holding Use starts the next wave in the intermission and the first at the start.
+Prompts name the key bound to +activate ("[{+activate}]" in the text: the engine puts in the key, F by default). The wave
+bonus table fills in under a second right of the wave-end splash, holds 3 s and fades.
+Enemies see the player up to 2000 units (scoped rifles 3500; was 8192), hit at full accuracy up to 1000 units and down to
+10 % at 2000, and close in from a 900-unit goal radius down to 256: at overgrown/countdown sightings past 2000 went from
+23 to 0 per wave run (test: `+set cod4mod_surv_shotlog 1` logs "engaged <distance>" twice a second per enemy in sight).
 Being hit kicks the view far less (bg_viewKickScale 0.05, as MW3 lowers it); the DLL restores the defaults outside Survival.
 Health and damage follow MW3 Special Ops on Regular (solo): 400 health, damage x 100/350 (player_damageMultiplier), melee x 0.5,
 health back to full 2 s after the last hit (4.5 s after falling to 2 % or less); the first hit that would kill leaves the

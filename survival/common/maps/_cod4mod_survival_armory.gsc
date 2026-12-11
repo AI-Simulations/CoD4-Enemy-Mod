@@ -224,7 +224,7 @@ proximity()
 			hint( name + ": opens after wave " + ( c.surv_index + 1 ) );
 			continue;
 		}
-		hint( "Hold USE to open the " + name );
+		hint( "Hold [{+activate}] to open the " + name ); // the engine puts in the bound key (F by default)
 		if ( self usebuttonpressed() )
 			held += 0.05;
 		else

@@ -1,0 +1,49 @@
+{
+ "seconds": 110,
+ "args": [
+  "+set",
+  "r_mode",
+  "640x480",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0",
+  "+set",
+  "cod4mod_surv_fast",
+  "1",
+  "+set",
+  "cod4mod_surv_shotlog",
+  "1"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_overgrown"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   27.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 2"
+  ],
+  [
+   28,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd go"
+  ],
+  [
+   30,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd wave 4"
+  ]
+ ]
+}

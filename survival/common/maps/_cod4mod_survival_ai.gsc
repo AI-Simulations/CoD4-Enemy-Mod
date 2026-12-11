@@ -708,18 +708,30 @@ kind_of( type )
 	return "rifle";
 }
 
-// MW3's easy and martyrdom soldiers carry shotguns (1887, USAS12): what they fire lands up close only. CoD4's stand-ins
-// hold rifles, so their accuracy follows a shotgun's reach: the table's within 350 units, down to 15 % of it at 900.
-shotgun_reach( base )
+// Accuracy by range, every 0.5 s. All: full up to 1000 units, down to 10 % at 2000 (snipers keep theirs). MW3's easy and
+// martyrdom soldiers carry shotguns (1887, USAS12): what they fire lands up close only. CoD4's stand-ins hold rifles, so their
+// accuracy follows a shotgun's reach: the table's within 350 units, down to 15 % of it at 900.
+range_accuracy( base, shotgun )
 {
 	self endon( "death" );
+	far = !sniper( self.weapon );
 	for ( ;; )
 	{
 		d = distance( self.origin, level.player.origin );
-		f = 1 - ( d - 350 ) / 550 * 0.85;
-		self.baseaccuracy = base * max( 0.15, min( 1, f ) );
+		f = 1;
+		if ( shotgun )
+			f = max( 0.15, min( 1, 1 - ( d - 350 ) / 550 * 0.85 ) );
+		else if ( far )
+			f = max( 0.1, min( 1, 1 - ( d - 1000 ) / 1000 * 0.9 ) );
+		self.baseaccuracy = base * f;
 		wait 0.5;
 	}
+}
+
+sniper( weapon )
+{
+	w = tolower( weapon );
+	return issubstr( w, "dragunov" ) || issubstr( w, "m40" ) || issubstr( w, "remington700" ) || issubstr( w, "barrett" ) || issubstr( w, "m21" ) || issubstr( w, "scoped" );
 }
 
 // ---------------------------------------------------------------------------------
@@ -736,12 +748,20 @@ setup_enemy( type )
 	level.surv_enemies[ level.surv_enemies.size ] = self;
 	self thread enemy_death();
 	self thread enemy_hits();
+	if ( getdvarint( "cod4mod_surv_shotlog" ) ) // test: the distance of every shot an enemy fires
+	{
+		self thread engage_log();
+	}
 	self notify( "stop_going_to_node" );
 	self.ignoreall = false;
 	self.ignoreme = false;
 	self.pacifist = false;
 	self.fixednode = false;
-	self.maxsightdistsqrd = 8192 * 8192;
+	// MW3's AI closes in and fights at mid range: no sight past 2000 units (scoped rifles 3500), so far ones advance instead of
+	// plinking from across the map (it was 8192: engagements reached 2300 on overgrown)
+	self.maxsightdistsqrd = 2000 * 2000;
+	if ( sniper( self.weapon ) )
+		self.maxsightdistsqrd = 3500 * 3500;
 	health = int( info.health * ( 1 + level.surv_repeated * 0.1 ) );
 	self.health = health;
 	self.maxhealth = health;
@@ -749,8 +769,8 @@ setup_enemy( type )
 	{
 		self.a.disableLongDeath = true;
 		self.baseaccuracy = info.accuracy * ( 1 + level.surv_repeated * 0.2 );
-		if ( ( type == "easy" || type == "martyrdom" ) && !issubstr( tolower( self.weapon ), "winchester" ) && !issubstr( tolower( self.weapon ), "m1014" ) )
-			self thread shotgun_reach( self.baseaccuracy );
+		shotgun = ( type == "easy" || type == "martyrdom" ) && !issubstr( tolower( self.weapon ), "winchester" ) && !issubstr( tolower( self.weapon ), "m1014" );
+		self thread range_accuracy( self.baseaccuracy, shotgun );
 		self.moveplaybackrate = min( info.speed * ( 1 + level.surv_repeated * 0.05 ), 1.25 );
 		self.grenadeammo = 1;
 		if ( type == "easy" )
@@ -839,12 +859,12 @@ hunt()
 		if ( level.surv_over )
 			return;
 		d = distance( self.origin, level.player.origin );
-		radius = 1400 - ( gettime() - start ) / 1000 * 40;
+		radius = 900 - ( gettime() - start ) / 1000 * 40; // MW3: they push in (was 1400, down to 320)
 		if ( level.surv_aggressive )
 			radius = 160;
 		if ( self.type == "dog" )
 			radius = 64;
-		radius = max( radius, 320 );
+		radius = max( radius, 256 );
 		if ( level.surv_aggressive || self.type == "dog" )
 			radius = min( radius, 160 );
 		self.goalradius = int( radius );
@@ -940,5 +960,16 @@ pull_near()
 		spot = spawn_point( 500, 900 );
 		if ( hidden( ai[ i ].origin ) && !in_view( spot ) )
 			ai[ i ] teleport( spot + ( 0, 0, 8 ) );
+	}
+}
+
+engage_log()
+{
+	self endon( "death" );
+	for ( ;; )
+	{
+		wait 0.5;
+		if ( isdefined( self.enemy ) && self.enemy == level.player && self cansee( level.player ) )
+			maps\_cod4mod_survival::log_line( "engaged " + int( distance( self.origin, level.player.origin ) ) + " acc " + self.baseaccuracy );
 	}
 }
