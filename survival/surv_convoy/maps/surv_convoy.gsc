@@ -30,6 +30,7 @@ cod4mod_survival_config()
 	cfg.grenade_model = "projectile_m203grenade";
 	cfg.pistol = "beretta";
 	cfg.level_weapons = "ak47 beretta g36c g3 ak47_grenadier mp5 uzi rpd rpg dragunov winchester1200 dog_bite m4_grunt usp usp_silencer saw colt45 deserteagle mp5_silencer skorpion ak74u p90 m1014 m4_silencer m4_grenadier m4m203_silencer_reflex m16_basic m16_grenadier remington700 m14_scoped m60e4 rpg_player javelin c4 claymore m203_m4 m203 gp25 m203_m4_silencer_reflex hind_turret fraggrenade flash_grenade smoke_grenade_american";
+	cfg.compass_range = 2000;
 	cfg.heli_model = "vehicle_mi-28_flying";
 	cfg.heli_type = "mi28";
 	cfg.starts = [];
@@ -182,10 +183,10 @@ cod4mod_survival_config()
 	cfg.armory_yaw = [];
 	cfg.armories[ 0 ] = ( 208, 1664, 21 );
 	cfg.armory_yaw[ 0 ] = -93;
-	cfg.armories[ 1 ] = ( 416, 1072, -7 );
-	cfg.armory_yaw[ 1 ] = 180;
-	cfg.armories[ 2 ] = ( 192, 1280, 6 );
-	cfg.armory_yaw[ 2 ] = -94;
+	cfg.armories[ 1 ] = ( 1216, -752, -68 );
+	cfg.armory_yaw[ 1 ] = 120;
+	cfg.armories[ 2 ] = ( 2384, 832, -63 );
+	cfg.armory_yaw[ 2 ] = 174;
 	cfg.shop = [];
 	cfg.shop[ 0 ] = [];
 	cfg.shop[ 0 ][ 0 ] = "weapon|beretta|M9|250|0";

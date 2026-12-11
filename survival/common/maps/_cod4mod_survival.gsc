@@ -32,6 +32,8 @@ preload( cfg )
 		precacheshader( icons[ i ] ); // rank insignia from survival\zone\mod.ff (the d3d9.dll loads it)
 	// CoD4 multiplayer's minimap (the d3d9.dll draws the compass menu as multiplayer's, top left): the map's own picture
 	maps\_compass::setupMiniMap( "compass_map_mp_" + getsubstr( getdvar( "mapname" ), 5 ) ); // level.script comes with _load
+	if ( isdefined( cfg.compass_range ) )
+		setsaveddvar( "compassMaxRange", cfg.compass_range ); // the MP map's own minimap scale (SP's default shows far more)
 	level.surv_fx = loadfx( cfg.fx );
 	level.surv_fx_small = loadfx( cfg.fx_small );
 	remove_mission_triggers();

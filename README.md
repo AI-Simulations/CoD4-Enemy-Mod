@@ -72,7 +72,10 @@ Survival plays with MW3's feel: each gun takes MW3's class median (the iw5 guns)
 sprint in/out, raise, drop, quick raise/drop, reload), at least MW3's move speeds, and MW3's lower vertical view kick (the
 DLL's weaponFeel logs every change); the sprint lasts 12.8 s (player_sprintTime, CoD4 4); aiming (held or toggled) ends a
 sprint and the sprint picks up again when the aim ends with the key still down (CoD4 runs on and ignores the aim).
-The armories are MW3-style terminals (crates with a 3D icon by type through walls and a minimap icon, always shown).
+The armories are MW3-style terminals (crates with a 3D icon by type through walls and a minimap icon, always shown), spread
+over the map as in MW3: the Weapon Armory a short run from the start, the other two on open ground in other areas, 700+
+units apart (`tools/port_mp_map.py --gsc all` regenerates only the level scripts). The minimap uses each MP map's own scale
+(its compassmaxrange, 1400-2200; the DLL resets it outside Survival).
 The loading screen draws MP's 1024x1024 loadscreen picture as the 4:3 art it is (cropped to fill, linear filtering).
 Test command `set cod4mod_surv_cmd hurt N` / `move N` (test DLL) log health / ground speed traces.
 

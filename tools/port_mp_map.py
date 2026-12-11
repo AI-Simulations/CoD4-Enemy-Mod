@@ -791,7 +791,14 @@ def cached_nodes(mp, clip, spawns, bounds):
     return nodes, links
 
 
-def build(short):
+def compass_range(mp):
+    """The MP map's own minimap scale (its script sets compassmaxrange); 2000 when the dump lacks it."""
+    p = os.path.join(PORT, "dump", mp, "maps", "mp", mp + ".gsc")
+    m = re.search(r'setdvar\(\s*"compassmaxrange"\s*,\s*"(\d+)"', open(p).read(), re.I) if os.path.exists(p) else None
+    return int(m.group(1)) if m else 2000
+
+
+def build(short, gsc_only=False):
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import survival
     mp = "mp_" + short
@@ -817,7 +824,19 @@ def build(short):
     starts = spread(sorted(walk, key=score, reverse=True), 150, 24)
     start = starts[0]
     near = [n for n in walk if 160 < math.dist(n, start) < 700 and abs(n[2] - start[2]) < 60]
-    armories = spread(sorted(near, key=lambda n: -sum(1 for o in walk if math.dist(o, n) < 160)), 300, 3)
+    # MW3 spreads the armories over the map: the first a short run from the start, the others on open ground in other
+    # areas, 700+ units from each other (as far apart as the map allows, up to 1600), all on the walkable part
+    def room(n): return sum(1 for o in walk if math.dist(o, n) < 160)
+    armories = [max(near, key=room)]
+    open_ground = [n for n in walk if room(n) >= room(armories[0]) * 0.6]
+    for _ in range(2):
+        far_enough = [n for n in open_ground if min(math.dist(n, a) for a in armories) >= 700 and math.dist(n, start) >= 700]
+        if not far_enough: break
+        armories.append(max(far_enough, key=lambda n: min(1600, min(math.dist(n, a) for a in armories)) + 8 * room(n)))
+    if len(armories) < 3:   # a small map: the old rule, near the start
+        armories += spread(sorted(near, key=lambda n: -room(n)), 300, 3)[len(armories):]
+    print("  armories %s, %d units from the start, %d apart at least" % ([gv(a) for a in armories], max(math.dist(a, start) for a in armories),
+          min(math.dist(a, b) for a in armories for b in armories if a is not b)))
     sp_points = spread([min(walk, key=lambda n: math.dist(n, s)) for s in spawns] + sorted(walk, key=lambda n: math.dist(n, start)), 200, 120)
     keep = [e for e in ents if not re.match(r"weapon_|misc_turret|mp_", e.get("classname", "")) and not re.search(r"sab_|sd_|bomb|flag|hq|dom_|ctf_|perk", e.get("targetname", "") + e.get("model", ""), re.I)]
     dest, dest_zones = destructibles(keep)
@@ -849,7 +868,7 @@ def build(short):
            'cfg.crate = "%s";' % CFG["crate"], 'cfg.fx = "%s";' % CFG["fx"], 'cfg.fx_small = "%s";' % CFG["fx_small"],
            'cfg.boom_sound = "%s";' % CFG["boom_sound"], 'cfg.small_sound = "%s";' % CFG["small_sound"],
            'cfg.grenade_model = "%s";' % CFG["grenade_model"], 'cfg.pistol = "%s";' % pistol, 'cfg.level_weapons = "%s";' % " ".join(weapons),
-           'cfg.heli_model = "%s";' % HELI[0], 'cfg.heli_type = "%s";' % HELI[1], "cfg.starts = [];"]
+           "cfg.compass_range = %d;" % compass_range(mp), 'cfg.heli_model = "%s";' % HELI[0], 'cfg.heli_type = "%s";' % HELI[1], "cfg.starts = [];"]
     cfg += ["cfg.starts[ %d ] = %s;" % (i, gv(p)) for i, p in enumerate(starts)]
     cfg += ["cfg.spawns = [];"] + ["cfg.spawns[ %d ] = %s;" % (i, gv(p)) for i, p in enumerate(sp_points)]
     cfg += ["cfg.armories = [];", "cfg.armory_yaw = [];"]
@@ -863,6 +882,7 @@ def build(short):
     open(gsc, "w", newline="\n").write(level_gsc(name, mp, cfg))
     if not os.path.exists(os.path.join(ROOT, "dump", "common", "vision", mp + ".vision")):
         assets.append(("rawfile", "vision/%s.vision" % mp))  # SP's common zone has most MP visions, not this one: from the MP zone
+    if gsc_only: print("%s: level script only" % name); return
     link_zone(name, mp, "".join(ent_text(e) for e in out), nodes, links, list(dict.fromkeys(assets)), dest_zones, info)
     print("%s: %d nodes, %d ents, %d assets, start %s, %d spawns, %d armories" % (name, len(nodes), len(out), len(assets), gv(start), len(sp_points), len(armories)), flush=True)
 
@@ -872,4 +892,6 @@ if __name__ == "__main__":
     # python -B tools/port_mp_map.py ui  builds only survival/zone/mod.ff (menu and loading screen pictures)
     write_menu_header()
     if sys.argv[1:] == ["all"] or "ui" in sys.argv[1:]: ui_zone()
-    for m in (list(TIERS) if sys.argv[1:] == ["all"] else [a for a in sys.argv[1:] if a != "ui"]): build(m)
+    # --gsc: only the level scripts (survival/surv_<map>/maps), not the zones
+    args = [a for a in sys.argv[1:] if a != "--gsc"]
+    for m in (list(TIERS) if args == ["all"] else [a for a in args if a != "ui"]): build(m, "--gsc" in sys.argv)

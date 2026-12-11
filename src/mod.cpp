@@ -71,7 +71,7 @@ void viewKick(bool survival) {
     now = survival;
     // the minimap stays up (multiplayer's never fades)
     addText(survival ? "set bg_viewKickScale 0.05;set bg_viewKickMax 20;set bg_viewKickMin 1;set bg_viewKickRandom 0.1;set hud_fade_compass 0;set player_sprintTime 12.8"
-                     : "reset bg_viewKickScale;reset bg_viewKickMax;reset bg_viewKickMin;reset bg_viewKickRandom;reset hud_fade_compass;reset player_meleeDamageMultiplier;reset player_sprintTime");
+                     : "reset bg_viewKickScale;reset bg_viewKickMax;reset bg_viewKickMin;reset bg_viewKickRandom;reset hud_fade_compass;reset player_meleeDamageMultiplier;reset player_sprintTime;reset compassMaxRange");
 }
 
 // MW3's aim over sprint (Survival only): CoD4 ignores the aim key while the sprint key is held (the sprint runs on), MW3
