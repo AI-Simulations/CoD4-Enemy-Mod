@@ -563,7 +563,8 @@ def ui_zone():
     # the minimaps (compass_map_mp_<map>) and their frame from multiplayer (minimap_background) are here too: the
     # Survival HUD draws CoD4 multiplayer's minimap (menu.cpp survivalCompass)
     names = ["loadscreen_mp_" + m for m in TIERS] + ["rank_" + r for r in RANK_ICONS] + ["compass_map_mp_" + m for m in TIERS] + \
-        ["minimap_background", "compass_objpoint_ammo", "compass_objpoint_helicopter"]  # armory and helicopter on the minimap (SP's common.ff has the airstrike one)
+        ["minimap_background", "compass_objpoint_ammo", "compass_objpoint_helicopter", "specialty_pistoldeath"]
+    # armory and helicopter on the minimap (SP's common.ff has the airstrike one), the self-revive icon (MP's Last Stand perk)
     found = iwd_images(names, os.path.join(src, "images"))
     missing = [n for n in names if n not in found]
     if missing: raise SystemExit("images not in the iwd files: %s" % missing)
@@ -571,6 +572,24 @@ def ui_zone():
         m = json.loads(json.dumps(base))
         m["textures"][0]["image"] = n
         json.dump(m, open(os.path.join(src, "materials", n + ".json"), "w"), indent=4)
+    # 3D icons (hud elements with setwaypoint): single player draws them as world geometry, which wants an effect material;
+    # code_post_gfx's gfx_missing_fx is the template, drawn over walls (no depth test). Armories, the last enemies.
+    effect = os.path.join(PORT, "dump", "code_post_gfx_mat", "materials", "gfx_missing_fx.json")
+    if not os.path.exists(effect):
+        code, out = run([UNLINKER, "--no-color", "--include-assets", "material", "-o", os.path.join(PORT, "dump", "code_post_gfx_mat"), os.path.join(ZONE, "code_post_gfx.ff")])
+        if code: raise SystemExit(out[-2000:])
+    ways = {"surv_way_weapons": "hud_m4carbine", "surv_way_equipment": "grenadeicon",
+            "surv_way_air": "compass_objpoint_airstrike", "surv_way_kill": "waypoint_kill"}
+    found = iwd_images(list(ways.values()), os.path.join(src, "images"))
+    if len(found) < len(ways): raise SystemExit("waypoint images not in the iwd files")
+    for n, image in ways.items():
+        m = json.load(open(effect))
+        m["textures"][0]["image"] = image
+        m["textures"][0]["samplerState"] = {"clampU": True, "clampV": True, "clampW": True, "filter": "linear", "mipMap": "disabled"}
+        m["stateBits"][0]["depthTest"] = "disabled"
+        m["stateBits"][0]["cullFace"] = "none"
+        json.dump(m, open(os.path.join(src, "materials", n + ".json"), "w"), indent=4)
+    names = names + list(ways)
     open(os.path.join(src, "zone_source", "mod.zone"), "w", newline="\n").write(">game,IW3\n\n" + "".join("material,%s\n" % n for n in names))
     code, log = run([LINKER, "--no-color", "-b", src, "--asset-search-path", src, "--output-folder", OUT, "-l", os.path.join(ZONE, "code_post_gfx.ff"), "mod"])
     if code or not os.path.exists(os.path.join(OUT, "mod.ff")):

@@ -1,0 +1,1 @@
+{"seconds":29,"args":["+set","developer","1","+set","logfile","0"],"cmds":[[16,"set cod4mod_surv_fast 1"],[17,"set cod4mod_enemy 2;devmap surv_backlot"],[27,"test_menus"]]}

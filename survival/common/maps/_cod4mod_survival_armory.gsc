@@ -74,6 +74,21 @@ init()
 		icon.sort = 2;
 		icon.hidewheninmenu = true;
 		crate.surv_icon = icon;
+		// MW3's 3D icon over the crate, seen through walls: a rifle, a grenade, a jet (white silhouettes; grey while locked)
+		way = newhudelem();
+		way.x = crate.origin[ 0 ];
+		way.y = crate.origin[ 1 ];
+		way.z = crate.origin[ 2 ] + 64;
+		way.color = ( 0.5, 0.5, 0.5 );
+		way.alpha = 0.5;
+		way.hidewheninmenu = true;
+		way.surv_icon = strtok( "surv_way_weapons surv_way_equipment surv_way_air", " " )[ a ];
+		w = 8;
+		if ( a == 0 )
+			w = 16; // the rifle picture is twice as wide
+		way setshader( way.surv_icon, w, 8 );
+		way setwaypoint( true );
+		crate.surv_way = way;
 		level.surv_armories[ a ] = crate;
 	}
 	level.surv_hint = maps\_cod4mod_survival::big_elem( 110, 1.2, "", ( 1, 1, 1 ) );
@@ -100,6 +115,7 @@ unlock_armory( a )
 		return;
 	crate.surv_open = true;
 	crate.surv_icon.color = level.surv_armory_colors[ a ];
+	crate.surv_way.color = ( 1, 1, 1 );
 	// MW3 shows the open armories on the minimap: maps\_cod4mod_survival::minimap_dots draws them
 	maps\_cod4mod_survival::splash( level.surv_armory_titles[ a ] + " UNLOCKED", "", level.surv_armory_colors[ a ] );
 	maps\_cod4mod_survival::log_line( "armory " + a + " unlocked at " + crate.origin );
@@ -190,9 +206,17 @@ markers()
 		{
 			c = level.surv_armories[ a ];
 			e = c.surv_icon;
-			d = c.origin + ( 0, 0, 48 ) - eye;
+			d = c.origin + ( 0, 0, 44 ) - eye;
 			z = vectordot( d, f );
-			if ( isdefined( self.surv_menu ) || z < 32 || distancesquared( c.origin, self.origin ) < 110 * 110 )
+			w = c.surv_way;
+			dist = distance( c.origin, self.origin );
+			if ( isdefined( self.surv_menu ) || dist < 110 )
+				w.alpha = 0;
+			else if ( c.surv_open )
+				w.alpha = 0.95;
+			else
+				w.alpha = 0.5;
+			if ( isdefined( self.surv_menu ) || z < 32 || dist < 110 )
 			{
 				e.alpha = 0;
 				continue;

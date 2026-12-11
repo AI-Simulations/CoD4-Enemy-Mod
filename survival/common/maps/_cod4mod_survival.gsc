@@ -19,6 +19,13 @@ preload( cfg )
 	precacheshader( "objective" );
 	precacheshader( "compass_objpoint_ammo" );
 	precacheshader( "compass_objpoint_helicopter" );
+	precacheshader( "overlay_low_health" );
+	precacheshader( "specialty_pistoldeath" );
+	precachemenu( "pausedmenu" ); // the end screen's buttons (openmenu)
+	precacheshader( "surv_way_weapons" ); // the 3D icons (effect materials of mod.ff)
+	precacheshader( "surv_way_equipment" );
+	precacheshader( "surv_way_air" );
+	precacheshader( "surv_way_kill" );
 	precacheshader( "compass_objpoint_airstrike" );
 	icons = strtok( "rank_pfc1 rank_cpl1 rank_sgt1 rank_ssgt1 rank_gysgt1 rank_msgt1 rank_mgysgt1 rank_2ndlt1 rank_1stlt1 rank_capt1 rank_maj1 rank_ltcol1 rank_col1 rank_bgen1 rank_majgen1 rank_ltgen1 rank_gen1", " " );
 	for ( i = 0; i < icons.size; i++ )
@@ -69,6 +76,7 @@ remove_mission_triggers()
 
 start()
 {
+	level.early_level[ level.script ] = false; // _gameskill's take-cover hint looks the level up there (campaign levels only)
 	cfg = level.surv;
 	p = level.player;
 	wait 0.05;
@@ -208,14 +216,14 @@ has_level_weapon( name )
 //	(keep_alive keeps the engine from killing the player first).
 // ---------------------------------------------------------------------------------
 // The player has 4 times the normal health here: 400 points (MW3 Survival doubles it; CoD4's AI hits harder). The engine
-// keeps its own 0-100 health (its regeneration and red overlay work on that scale; setting .health would also move
-// .maxhealth) and stops at 1 (keep_alive), where it would report only part of a hit. So the script keeps the engine at
-// 30 + points * 0.175 (never so low that a bullet is cut short) and ends the run when the points run out. Engine
-// regeneration gives the points back. Armor (250) soaks hits before the points.
+// runs at maxhealth 400, so a point of damage is a point of health and _gameskill's red overlay, breathing and
+// regeneration (all on health / maxhealth) show the real danger: near death looks near death. keep_alive stops the engine
+// at 1, where the run ends (or last stand starts). Armor (250) soaks hits first: the script gives the soaked part back.
 health_setup()
 {
 	p = level.player;
-	p setnormalhealth( 1 );
+	p.maxhealth = 400;
+	p.health = 400;
 	p.surv_last_health = p.health;
 }
 
@@ -235,7 +243,7 @@ health_keep()
 
 health_points( engine )
 {
-	return max( 0, ( engine - 30 ) / 0.175 );
+	return engine;
 }
 
 armor_think()
@@ -258,13 +266,17 @@ armor_think()
 			self.surv_last_health = self.health;
 			continue;
 		}
-		before = health_points( self.surv_last_health );
+		before = self.surv_last_health;
 		loss = amount;
 		if ( self.surv_armor > 0 )
 		{
 			soak = int( min( amount, self.surv_armor ) );
 			self.surv_armor -= soak;
 			loss -= soak;
+			if ( self.health > 1 || loss <= 0 )
+				self.health = int( min( self.maxhealth, self.health + soak ) ); // the engine took it all: give back what the armor held
+			if ( self.surv_armor <= 0 )
+				level thread armor_broken();
 		}
 		self.surv_wave_damage += amount;
 		self.surv_damage_taken += amount;
@@ -273,7 +285,10 @@ armor_think()
 		if ( self.health <= 1 && loss > 0 )
 			left = 0;
 		if ( isdefined( self.surv_god ) )
+		{
 			left = before; // test aid: hits only wear the armor
+			self.health = int( max( 2, before ) );
+		}
 		if ( !isdefined( type ) )
 			type = "?";
 		log_line( "hit " + amount + " " + type + " armor " + self.surv_armor + " health " + int( before ) + " -> " + int( left ) );
@@ -292,8 +307,63 @@ armor_think()
 			level thread game_over();
 			return;
 		}
-		self setnormalhealth( ( 30 + min( left, 400 ) * 0.175 ) / 100 );
 		self.surv_last_health = self.health;
+	}
+}
+
+// MW3: the armor breaking is plain to see: the bar's label flashes red with a line by it
+armor_broken()
+{
+	level endon( "surv_over" );
+	log_line( "armor broken" );
+	label = level.hud[ "armor_label" ];
+	note = hud_elem( "left", "bottom", "left", 54, -112, "default", 1.4, ( 1, 0.3, 0.25 ) );
+	note settext( "ARMOR BROKEN" );
+	for ( i = 0; i < 6; i++ )
+	{
+		label.color = ( 1, 0.25, 0.2 );
+		note.alpha = 1;
+		wait 0.2;
+		label.color = ( 0.6, 0.8, 1 );
+		note.alpha = 0.3;
+		wait 0.2;
+	}
+	note fadeovertime( 0.5 );
+	note.alpha = 0;
+	wait 0.5;
+	note destroy();
+}
+
+// low health: a pulsing blood vignette over _gameskill's own overlay below 30 % (MW3's heavy blood near death)
+low_health_think()
+{
+	level endon( "surv_over" );
+	p = level.player;
+	v = newhudelem();
+	v.x = 0;
+	v.y = 0;
+	v.horzalign = "fullscreen";
+	v.vertalign = "fullscreen";
+	v.sort = 1;
+	v.hidewheninmenu = true;
+	v setshader( "overlay_low_health", 640, 480 );
+	v.alpha = 0;
+	for ( ;; )
+	{
+		ratio = p.health / p.maxhealth;
+		if ( ratio >= 0.3 || isdefined( p.surv_downed ) )
+		{
+			v.alpha = 0;
+			wait 0.1;
+			continue;
+		}
+		strength = 1 - ratio / 0.3; // 0 at 30 %, 1 at nothing left
+		v fadeovertime( 0.35 );
+		v.alpha = 0.55 + 0.45 * strength;
+		wait 0.35;
+		v fadeovertime( 0.35 );
+		v.alpha = 0.25 + 0.35 * strength;
+		wait 0.35;
 	}
 }
 
@@ -660,11 +730,8 @@ game_over()
 	back.foreground = true;
 	back.sort = 20;
 	back setshader( "black", 640, 480 );
-	back.alpha = 0;
-	back fadeovertime( 1 );
 	back.alpha = 0.8;
 	elems[ elems.size ] = back;
-	wait 1;
 	gold = ( 1, 0.82, 0.35 );
 	elems[ elems.size ] = big_elem( -170, 2, "SURVIVAL OVER", ( 1, 0.45, 0.35 ) );
 	l = big_elem( -138, 1.5, "Waves survived", ( 1, 1, 1 ) );
@@ -719,7 +786,6 @@ game_over()
 			r.sort = 25;
 			elems[ elems.size ] = l;
 			elems[ elems.size ] = r;
-			wait 0.15;
 		}
 	}
 	// the rank: insignia, name, XP bar to the next rank
@@ -737,25 +803,14 @@ game_over()
 	elems[ elems.size ] = name;
 	elems[ elems.size ] = xb;
 	elems[ elems.size ] = xf;
-	elems[ elems.size ] = big_elem( 100, 1.2, "Hold USE to play again. Main menu in 20 seconds.", ( 0.55, 1, 0.55 ) );
-	held = 0;
-	for ( t = 0; t < 20; t += 0.05 )
-	{
-		if ( p usebuttonpressed() || getdvar( "cod4mod_surv_cmd" ) == "again" )
-			held += 0.05;
-		else
-			held = 0;
-		if ( held >= 0.6 )
-		{
-			setdvar( "cod4mod_surv_cmd", "" );
-			log_line( "play again" );
-			logstring( "cmd:devmap " + level.script );
-			return;
-		}
-		wait 0.05;
-	}
-	log_line( "back to the menu" );
-	logstring( "cmd:disconnect" );
+	// MW3's end screen at once: the summary with two buttons under it, Play Again and Main Menu (mouse, arrows and Enter;
+	// Esc is Main Menu). The d3d9.dll puts them in the pause menu.
+	for ( i = 0; i < elems.size; i++ )
+		elems[ i ].hidewheninmenu = false;
+	setdvar( "cod4mod_surv_again", "devmap " + level.script );
+	logstring( "endmenu" );
+	p openmenu( "pausedmenu" );
+	log_line( "end menu" );
 }
 
 // ---------------------------------------------------------------------------------
@@ -844,6 +899,8 @@ hud_init()
 	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 40, -48, 1, 4, gold, 0.9 );
 	level.hud[ "revives" ] = hud_elem( "right", "bottom", "right", -12, -86, "default", 1.4, ( 1, 0.6, 0.6 ) );
 	level.hud[ "revives" ] settext( "Self-revive ready" );
+	level.hud[ "revive_icon" ] = hud_elem( "right", "bottom", "right", -12, -106, "default", 1, ( 1, 1, 1 ) );
+	level.hud[ "revive_icon" ] setshader( "specialty_pistoldeath", 20, 20 ); // CoD4's Last Stand perk icon
 	level.hud[ "popup" ] = hud_elem( "center", "middle", "left", 26, -18, "objective", 1.2, ( 0.55, 1, 0.55 ) );
 	level.hud[ "popup" ].label = &"SCRIPT_PLUS";
 	level.hud[ "popup" ].alpha = 0;
@@ -855,6 +912,8 @@ hud_init()
 	level thread splash_think();
 	level thread hud_think();
 	level thread minimap_dots();
+	level thread low_health_think();
+	level thread last_enemies();
 	hud_update();
 }
 
@@ -894,6 +953,7 @@ hud_think()
 minimap_dots()
 {
 	level endon( "surv_over" );
+	tick = 0;
 	for ( ;; )
 	{
 		wait 0.1;
@@ -907,9 +967,29 @@ minimap_dots()
 		r = anglestoright( ( 0, yaw, 0 ) );
 		s = "mm";
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		eye = p geteye();
+		shown = 0;
 		for ( i = 0; i < ai.size; i++ )
-			if ( isdefined( ai[ i ].a ) && isdefined( ai[ i ].a.lastShootTime ) && gettime() - ai[ i ].a.lastShootTime < 2000 )
-				s += minimap_place( "d", ai[ i ].origin, p.origin, f, r, scale, false );
+		{
+			e = ai[ i ];
+			// on the map for 3 s after it fired, came within 900 units or was in sight within 2500 (dogs too); sight is
+			// traced for a few enemies per pass
+			dist = distance( e.origin, p.origin );
+			if ( isdefined( e.a ) && isdefined( e.a.lastShootTime ) && gettime() - e.a.lastShootTime < 100 )
+				e.surv_mm_seen = gettime();
+			else if ( dist < 900 )
+				e.surv_mm_seen = gettime();
+			else if ( dist < 2500 && ( i + tick ) % 3 == 0 && sighttracepassed( eye, e.origin + ( 0, 0, 48 ), false, e ) )
+				e.surv_mm_seen = gettime();
+			if ( isdefined( e.surv_mm_seen ) && gettime() - e.surv_mm_seen < 3000 )
+			{
+				s += minimap_place( "d", e.origin, p.origin, f, r, scale, true );
+				shown++;
+			}
+		}
+		tick++;
+		if ( tick % 30 == 0 )
+			log_line( "minimap enemies " + shown + " of " + ai.size + " alive" );
 		if ( isdefined( level.surv_armories ) )
 			for ( i = 0; i < level.surv_armories.size; i++ )
 				if ( isdefined( level.surv_armories[ i ].surv_open ) && level.surv_armories[ i ].surv_open )
@@ -924,6 +1004,40 @@ minimap_dots()
 
 // one marker for the world point pos: " kind x y" in pixels from the map's middle; "" off the map, unless clamp keeps it on
 // the edge
+// MW3 marks the last enemies of a wave: a red kill waypoint over each, seen through walls, when 3 or fewer are left
+last_enemies()
+{
+	level endon( "surv_over" );
+	marks = [];
+	for ( i = 0; i < 3; i++ )
+	{
+		m = newhudelem();
+		m setshader( "surv_way_kill", 6, 6 );
+		m setwaypoint( true );
+		m.alpha = 0;
+		m.hidewheninmenu = true;
+		marks[ i ] = m;
+	}
+	for ( ;; )
+	{
+		wait 0.05;
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		few = level.surv_left <= 3 && ai.size <= 3 && !level.surv_intermission;
+		for ( i = 0; i < 3; i++ )
+		{
+			if ( few && i < ai.size )
+			{
+				marks[ i ].x = ai[ i ].origin[ 0 ];
+				marks[ i ].y = ai[ i ].origin[ 1 ];
+				marks[ i ].z = ai[ i ].origin[ 2 ] + 80;
+				marks[ i ].alpha = 0.85;
+			}
+			else
+				marks[ i ].alpha = 0;
+		}
+	}
+}
+
 minimap_place( kind, pos, eye, f, r, scale, clamp )
 {
 	d = pos - eye;
@@ -960,6 +1074,7 @@ hud_update()
 	if ( p.surv_revives > 0 )
 		alpha = 1;
 	level.hud[ "revives" ].alpha = alpha;
+	level.hud[ "revive_icon" ].alpha = alpha;
 	rank = p.surv_rank;
 	if ( level.surv_hud_rank != rank )
 	{
@@ -1190,7 +1305,8 @@ test_commands()
 				break;
 			case "die":
 				level.player.surv_god = undefined;
-				level.player dodamage( 1000, level.player.origin );
+				level.player.surv_armor = 0;
+				level.player dodamage( 100000, level.player.origin ); // the engine scales script damage down
 				break;
 			case "wave":
 				level.surv_wave = int( a[ 1 ] ) - 1; // the next wave after the current one

@@ -40,6 +40,10 @@ out of sight. Groups (squads of up to 3, specials two at a time, MW3's reinforce
 at once, then one when there is room under the alive cap (8 + wave / 3 + tier - 1, at most 14) and 6 s have passed; the log
 shows "wave N group g/G ... alive A cap C" and "wave N alive A left L" every 3 s. Wave 1 waits until the player moves or holds Use ("Move or hold USE to start").
 The player has 400 health (4x MW3's base; damage counts 1:1, it regenerates as CoD4's) and 250 armor and starts with an M9 and frags. Kills, headshots and the wave bonus pay money and XP (1:1).
+Damage feedback runs on the real health (engine health 400), so CoD4's red overlay, breathing and hit arcs show near death; below
+30% health a pulsing low-health vignette adds to it. Armor breaking flashes the armor bar red with an "ARMOR BROKEN" note.
+3D icons (hud elements with setwaypoint, effect materials surv_way_* built into mod.ff, seen through walls) mark the armories
+(rifle, grenade, jet; grey while locked) and, when 3 or fewer enemies are left, each of them (MP's kill marker).
 XP and the 50 MW3 ranks are kept in `cod4mod_surv_xp` (config), the best wave per map in `cod4mod_surv_best_<map>`.
 Between waves 30 s, or hold Use away from a crate to start the next wave sooner.
 Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns: pistols, SMGs,
@@ -49,10 +53,10 @@ Self-revive ($4000; tiers 1-3 start with one): a fatal hit puts the player in la
 a kill or the filled bar gets him up with his weapons back, otherwise he bleeds out. The end summary counts only money and XP earned in play.
 Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.
 Death shows a summary (performance: kills, headshots, accuracy, damage taken, time; rewards: money, XP, rank insignia and bar;
-best wave); hold Use to play again, or the game returns to the main menu after 20 s.
+best wave); it opens at once with "Play Again" and "Main Menu" buttons (the DLL puts them in the pause menu; mouse, arrows/Enter, Esc = Main Menu).
 
 HUD (MW3's layout, CoD4's fonts): CoD4 multiplayer's rotating minimap top left (the DLL rebuilds the SP compass menu from MP's
-parts in Survival; red dots for enemies that fired in the last 2 s, armory and helicopter icons, drawn as compass items), wave
+parts in Survival; red dots (dogs and helicopters too) for enemies that fired, are within 900 units or seen within 2500, kept 3 s, armory and helicopter icons, drawn as compass items), wave
 and enemies top centre, armor bar, money, rank insignia and XP bar bottom left, self-revive by the ammo, kill money "+N" by the
 crosshair, hit markers with their tick on every hit, wave start/end splashes and MW3's wave bonus list (time, wave, kills,
 headshots, accuracy, damage taken). Armory lists show the highlighted item's picture (the weapon's HUD icon, found by the DLL).

@@ -373,7 +373,7 @@ struct Compass {
     ui::Rect rect{};
     std::vector<ui::Item*> list;
     std::deque<ui::Item> own;
-    std::vector<ui::Item*> markers; // 16 enemy dots, 3 armories, 3 helicopters (survivalMarkers places them)
+    std::vector<ui::Item*> markers; // 24 enemy dots, 3 armories, 3 helicopters (survivalMarkers places them)
 };
 Compass* compass; // never freed: the menu keeps pointing at its items
 } // namespace
@@ -411,7 +411,7 @@ void survivalCompass(bool on) {
     ui::Item* player = c.list.back();
     c.list.pop_back();
     struct Marker { const char* material; float size, r, g, b; int count; };
-    for (const Marker& k : {Marker{"white", 4, 1, 0.15f, 0.1f, 16}, Marker{"compass_objpoint_ammo", 12, 1, 1, 1, 2},
+    for (const Marker& k : {Marker{"white", 4, 1, 0.15f, 0.1f, 24}, Marker{"compass_objpoint_ammo", 12, 1, 1, 1, 2},
              Marker{"compass_objpoint_airstrike", 12, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 1, 1, 1, 3}}) {
         void* mat = material(k.material);
         for (int n = 0; n < k.count; ++n) {
@@ -432,10 +432,62 @@ void survivalCompass(bool on) {
     m->itemCount = static_cast<int>(c.list.size());
     modLog("[mod] survival minimap: " + std::to_string(c.list.size()) + " parts\n");
 }
+// ---- Survival end screen: MW3's two buttons under the run summary, Play Again and Main Menu ----
+// At the end of a run the script asks for them ("endmenu"); the pause menu gets the two buttons instead of its own and
+// the script opens it: mouse, arrows and Enter work, Esc is Main Menu. Play Again runs
+// cod4mod_surv_again ("devmap <level>", set by the script). Every level start puts the pause menu back as it was.
+struct EndScreen {
+    ui::Menu* menu = nullptr;
+    ui::Menu saved{};
+    std::vector<ui::Item*> list;
+    std::deque<ui::Item> own;
+};
+EndScreen* endScreen; // never freed, as the compass
+void survivalEndMenu(bool open) {
+    ui::Menu* m = static_cast<ui::Menu*>(gameAsset(21, "pausedmenu"));
+    if (!m || !m->window.name || strcmp(m->window.name, "pausedmenu") || m->itemCount < 3) return;
+    const bool patched = endScreen && endScreen->menu == m && m->items == endScreen->list.data();
+    if (!open) {
+        if (patched) *m = endScreen->saved;
+        return;
+    }
+    if (!patched) {
+        if (!endScreen) endScreen = new EndScreen;
+        EndScreen& e = *endScreen;
+        e.menu = m, e.saved = *m;
+        e.list.clear(), e.own.clear();
+        const ui::Item* like = m->items[2]; // Resume Game: a button
+        struct Button { const char* text; const char* action; };
+        float y = 392;
+        for (const Button& b : {Button{"Play Again", "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"vstr cod4mod_surv_again\" ; "},
+                 Button{"Main Menu", "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"disconnect\" ; "}}) {
+            e.own.push_back(*like);
+            ui::Item* i = &e.own.back();
+            i->window.rect = i->window.rectClient = {-90, y, 180, 24, 2, 0}; // centred, under the summary
+            i->window.name = "";
+            i->window.style = 1; // a dark bar behind each button
+            i->window.backColor[0] = i->window.backColor[1] = i->window.backColor[2] = 0, i->window.backColor[3] = 0.6f;
+            i->text = b.text;
+            i->textAlign = 9, i->textAlignX = 0, i->textAlignY = 0, i->textScale = 0.45f;
+            i->action = b.action;
+            i->parent = m;
+            e.list.push_back(i);
+            y += 30;
+        }
+    }
+    EndScreen& e = *endScreen;
+    m->items = e.list.data();
+    m->itemCount = static_cast<int>(e.list.size());
+    m->onOpen = "\"focusfirst\" ; ";
+    m->onClose = "";
+    m->onEsc = e.list[1]->action;
+    modLog("[mod] survival end menu ready\n"); // the script opens it (openmenu: keys and mouse go to it)
+}
+
 // "mm <kind> <x> <y> ...": the minimap's markers from the script, x and y in pixels from the map's middle (the player).
 // Kinds: d an enemy dot, a0 a1 a2 the armories, h a helicopter. The ones not named hide.
 void survivalMarkers(const char* s) {
-    if (!compass || compass->markers.size() != 22) return;
+    if (!compass || compass->markers.size() != 30) return;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
     int dots = 0, helis = 0;
     char kind[4];
@@ -443,9 +495,9 @@ void survivalMarkers(const char* s) {
     int used;
     for (s += 2; sscanf_s(s, " %3s %f %f%n", kind, static_cast<unsigned>(sizeof kind), &x, &y, &used) == 3; s += used) {
         int at = -1;
-        if (kind[0] == 'd' && dots < 16) at = dots++;
-        else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 16 + kind[1] - '0';
-        else if (kind[0] == 'h' && helis < 3) at = 19 + helis++;
+        if (kind[0] == 'd' && dots < 24) at = dots++;
+        else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 24 + kind[1] - '0';
+        else if (kind[0] == 'h' && helis < 3) at = 27 + helis++;
         if (at < 0) continue;
         ui::Window& w = compass->markers[at]->window;
         w.rect.x = w.rectClient.x = 57 + x - w.rect.w / 2; // the map part is 102 x 102 at 6, 18 in the menu
