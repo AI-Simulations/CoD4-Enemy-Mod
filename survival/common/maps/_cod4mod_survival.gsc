@@ -86,7 +86,6 @@ remove_mission_triggers()
 			continue;
 		if ( isdefined( b.script_gameobjectname ) && b.script_gameobjectname != "" )
 		{
-			b connectpaths();
 			b notsolid();
 			b delete();
 		}
@@ -960,7 +959,6 @@ game_over()
 	if ( p.surv_shots > 0 )
 		acc = int( min( 100, 100 * p.surv_hits / p.surv_shots ) );
 	hud_hide();
-	setslowmotion( 1, 0.35, 0.8 );
 	p playlocalsound( "ui_pulse_text_delete" );
 
 	elems = [];
@@ -1001,7 +999,6 @@ game_over()
 	ntxt.alpha = 1;
 	elems[ elems.size ] = ntxt;
 	wait 0.45;
-	setslowmotion( 0.35, 1, 0.5 );
 	if ( waves > best )
 		p playlocalsound( "mp_level_up" );
 	// two columns, as MW3's summary: performance and rewards

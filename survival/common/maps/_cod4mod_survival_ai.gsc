@@ -872,7 +872,15 @@ enemy_hits()
 			level.player.surv_hits++;
 			maps\_cod4mod_survival::hitmarker();
 		}
-		extra = int( amount * ( mw3_class_scale( attacker, type ) * 4 - 1 ) + 0.5 );
+		scale = mw3_class_scale( attacker, type );
+		if ( isdefined( attacker ) && attacker == level.player && isdefined( attacker.surv_perks ) )
+		{
+			if ( isdefined( attacker.surv_perks[ "perk_bulletdamage" ] ) )
+				scale = scale * 1.4;
+			if ( isdefined( attacker.surv_perks[ "perk_rof" ] ) )
+				scale = scale * 1.25;
+		}
+		extra = int( amount * ( scale * 4 - 1 ) + 0.5 );
 		if ( extra >= 1 )
 		{
 			self.surv_boost = extra;

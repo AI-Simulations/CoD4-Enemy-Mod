@@ -665,20 +665,16 @@ give_perk( kind, name )
 	switch ( kind )
 	{
 		case "perk_fastreload":
-			p setperk( "specialty_fastreload" );
+			p thread perk_fastreload_think();
 			break;
 		case "perk_steadyaim":
-			p setperk( "specialty_bulletaccuracy" );
+			p setspreadoverride( 1 );
 			break;
 		case "perk_bulletdamage":
-			p setperk( "specialty_bulletdamage" );
-			break;
 		case "perk_rof":
-			p setperk( "specialty_rof" );
 			break;
 		case "perk_longersprint":
-			p setperk( "specialty_longersprint" );
-			p setmovespeedscale( 1.12 );
+			p setmovespeedscale( 1.15 );
 			break;
 		case "perk_armorvest":
 			p.maxhealth = 550;
@@ -688,6 +684,31 @@ give_perk( kind, name )
 	}
 	maps\_cod4mod_survival::splash( name, "Perk active", ( 0.55, 0.85, 1 ) );
 	return name + " active";
+}
+
+perk_fastreload_think()
+{
+	level endon( "surv_over" );
+	self endon( "death" );
+	for ( ;; )
+	{
+		wait 0.25;
+		w = self getcurrentweapon();
+		if ( !isdefined( w ) || w == "none" )
+			continue;
+		clip = self getweaponammoclip( w );
+		stock = self getweaponammostock( w );
+		if ( clip == 0 && stock > 0 )
+		{
+			wait 0.55;
+			if ( self getcurrentweapon() == w && self getweaponammoclip( w ) == 0 )
+			{
+				take = int( min( stock, 30 ) );
+				self setweaponammoclip( w, take );
+				self setweaponammostock( w, stock - take );
+			}
+		}
+	}
 }
 
 // an upgrade: the gun in hand becomes its variant with the attachment, with the rounds it had (clip and reserve)

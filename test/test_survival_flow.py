@@ -22,6 +22,13 @@ mod_cpp = (ROOT / "src/mod.cpp").read_text()
 
 
 class Flow(unittest.TestCase):
+    def test_iw3sp_valid_builtins(self):
+        self.assertNotIn("setperk", armory)
+        self.assertNotIn("setslowmotion", main)
+        self.assertNotIn('setdvar( "timescale"', main)
+        self.assertNotIn('setdvar( "player_sprintTime"', armory)
+        self.assertNotIn("connectpaths()", body(main, "remove_mission_triggers"))
+
     def test_invisible_walls_grenade_sight_revive_endgame(self):
         rm = body(main, "remove_mission_triggers")
         self.assertIn("script_gameobjectname", rm)
@@ -36,7 +43,6 @@ class Flow(unittest.TestCase):
         ls = body(main, "last_stand")
         self.assertIn("wait 0.8;", ls)
         go = body(main, "game_over")
-        self.assertIn("setslowmotion(", go)
         self.assertIn("fadeovertime(", go)
         self.assertIn("playlocalsound(", go)
         self.assertIn("self.ignoresuppression = true;", body(ai, "setup_enemy"))
