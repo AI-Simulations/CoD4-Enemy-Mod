@@ -126,9 +126,9 @@ ai_types()
 	t[ "martyrdom" ] = ai_type( 86, 1.1, 150, 1.25 );
 	t[ "claymore" ] = ai_type( 158, 1, 150, 1.3 );
 	t[ "chemical" ] = ai_type( 135, 1, 150, 1.3 );
-	t[ "jug_regular" ] = ai_type( 1000, 1, 500, 1.3 );
-	t[ "jug_riotshield" ] = ai_type( 1000, 1.2, 750, 1.3 );
-	t[ "jug_explosive" ] = ai_type( 1000, 1.2, 1000, 1.3 );
+	t[ "jug_regular" ] = ai_type( 2400, 1, 500, 1.3 );
+	t[ "jug_riotshield" ] = ai_type( 2400, 1.2, 750, 1.3 );
+	t[ "jug_explosive" ] = ai_type( 2400, 1.2, 1000, 1.3 );
 	t[ "chopper" ] = ai_type( 600, 1, 600, 1.3 );
 	t[ "dog_reg" ] = ai_type( 100, 1, 100, 1 );
 	t[ "dog_splode" ] = ai_type( 100, 1, 150, 1 );

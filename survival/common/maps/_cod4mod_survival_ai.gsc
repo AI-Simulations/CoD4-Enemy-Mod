@@ -40,7 +40,6 @@ init()
 			level.surv_repeat[ level.surv_repeat.size ] = w;
 	}
 	level.surv_last_table_wave = rows.size;
-	level.surv_repeat_index = 0;
 }
 
 field( s )
@@ -68,19 +67,13 @@ wave_read( row )
 	return w;
 }
 
-// MW3 update_wave: past the table, the repeating waves come back with +10% health, +5% speed, +20% accuracy a loop
+// Repeated composition wraps, difficulty advances every wave.
 wave_get( num )
 {
-	if ( isdefined( level.surv_waves[ num ] ) )
+	level.surv_repeated = int( max( 0, num - level.surv_last_table_wave ) );
+	if ( !level.surv_repeated )
 		return level.surv_waves[ num ];
-	if ( level.surv_repeat_index >= level.surv_repeat.size )
-		level.surv_repeat_index = 0;
-	if ( level.surv_repeat_index == 0 )
-		level.surv_repeated++;
-	w = level.surv_repeat[ level.surv_repeat_index ];
-	level.surv_repeat_index++;
-	level.surv_waves[ num ] = w;
-	return w;
+	return level.surv_repeat[ ( level.surv_repeated - 1 ) % level.surv_repeat.size ];
 }
 
 // ---------------------------------------------------------------------------------
@@ -311,9 +304,8 @@ squad_sizes( count )
 	return squads;
 }
 
-wave_spawn( num )
+wave_spawn( num, w )
 {
-	w = wave_get( num );
 	level.surv_aggressive = false;
 	squads = squad_sizes( w.count );
 	total = 0;
@@ -358,9 +350,12 @@ wave_spawn( num )
 	}
 	for ( i = int( max( squads.size - 1, 0 ) ); i < specials.size; i++ )
 		queue = add_specials( queue, specials[ i ], counts[ i ] );
+	reserve = undefined;
 	if ( squads.size )
-		queue[ queue.size ] = spawn_group( "squad", w.squadtype, squads[ 0 ] );
-	level thread wave_pacer( num, queue );
+		reserve = spawn_group( "squad", w.squadtype, squads[ 0 ] );
+	level.surv_boss_pending = bosses.size + helis;
+	level.surv_leader_lost = false;
+	level thread wave_pacer( num, queue, reserve );
 	level thread alive_log( num );
 	if ( bosses.size )
 		level thread spawn_bosses( bosses, w.bossdelay );
@@ -372,23 +367,25 @@ wave_spawn( num )
 wave_wait()
 {
 	level endon( "surv_over" );
-	while ( level.surv_left > 4 )
-		level waittill_notify_or_timeout( "axis_died", 1 );
-	level.surv_aggressive = true;
-	level notify( "surv_aggressive" );
 	empty = 0;
 	while ( level.surv_left > 0 )
 	{
-		level waittill_notify_or_timeout( "axis_died", 1 );
-		if ( alive_enemies().size || level.surv_helis > 0 )
-			empty = 0;
-		else
-			empty++;
-		if ( empty >= 10 )
+		up = alive_enemies().size;
+		if ( !level.surv_aggressive && !level.surv_queued && up + level.surv_pending <= 4 )
 		{
-			maps\_cod4mod_survival::log_line( "nobody alive for 10 s with " + level.surv_left + " left: wave ends" );
-			level.surv_left = 0;
+			level.surv_aggressive = true;
+			level notify( "surv_aggressive" );
 		}
+		if ( up || level.surv_helis || level.surv_queued || level.surv_pending || level.surv_boss_pending )
+			empty = 0;
+		else if ( !empty )
+			empty = gettime();
+		else if ( gettime() - empty >= 10000 )
+		{
+			level.surv_left = 0;
+			break;
+		}
+		level waittill_notify_or_timeout( "axis_died", 0.5 );
 	}
 	level.surv_aggressive = false;
 }
@@ -409,12 +406,12 @@ enemy_lost()
 	level notify( "axis_died" );
 }
 
-spawn_squad( type, size, delay )
+spawn_squad( type, size )
 {
 	level endon( "surv_over" );
-	if ( isdefined( delay ) && delay > 0 )
-		wait delay;
-	spot = spawn_point();
+	level endon( "wave_ended" );
+	spot = spawn_point( 1800, 3600 );
+	leader = false;
 	for ( i = 0; i < size; i++ )
 	{
 		guy = spawn_guy( kind_of( type ), spot );
@@ -425,6 +422,11 @@ spawn_squad( type, size, delay )
 			continue;
 		}
 		guy thread setup_enemy( type );
+		if ( !leader )
+		{
+			guy.surv_leader = true;
+			leader = true;
+		}
 		wait 0.2;
 	}
 }
@@ -451,36 +453,48 @@ alive_cap( num )
 	return int( min( 14, 8 + int( num / 3 ) + level.surv.tier - 1 ) );
 }
 
-// MW3 sends its squads from far spawn points so they arrive over time; here the groups come in one by one: the first two
-// at once, then the next one when there is room under the alive cap and 6 s have passed (2 s when nobody is left).
-wave_pacer( num, queue )
+// Fill available slots from far points. The first lost leader releases one reserve.
+wave_pacer( num, queue, reserve )
 {
 	level endon( "surv_over" );
 	level endon( "wave_ended" );
 	cap = alive_cap( num );
 	level.surv_pending = 0;
-	last = 0;
-	for ( i = 0; i < queue.size; i++ )
+	level.surv_queued = queue.size;
+	if ( isdefined( reserve ) )
+		level.surv_queued++;
+	groups = level.surv_queued;
+	i = 0;
+	while ( level.surv_queued > 0 )
 	{
-		g = queue[ i ];
-		if ( i >= 2 )
-			for ( ;; )
-			{
-				up = alive_enemies().size + level.surv_pending;
-				if ( up + g.count <= cap && gettime() - last >= 6000 )
-					break;
-				if ( up == 0 && gettime() - last >= 2000 )
-					break;
-				wait 0.5;
-			}
-		last = gettime();
-		maps\_cod4mod_survival::log_line( "wave " + num + " group " + ( i + 1 ) + "/" + queue.size + " " + g.type + " x" + g.count + " alive " + alive_enemies().size + " cap " + cap );
+		up = alive_enemies().size + level.surv_pending;
+		send_reserve = isdefined( reserve ) && ( level.surv_leader_lost || ( i == queue.size && !up ) );
+		if ( send_reserve )
+			g = reserve;
+		else if ( i < queue.size )
+			g = queue[ i ];
+		else
+		{
+			wait 0.25;
+			continue;
+		}
+		if ( up + g.count > cap )
+		{
+			wait 0.25;
+			continue;
+		}
+		if ( send_reserve )
+			reserve = undefined;
+		else
+			i++;
+		level.surv_queued--;
 		level.surv_pending += g.count;
+		maps\_cod4mod_survival::log_line( "wave " + num + " group " + ( groups - level.surv_queued ) + "/" + groups + " " + g.type + " x" + g.count + " alive " + alive_enemies().size + " cap " + cap );
 		if ( g.kind == "squad" )
 			level thread spawn_squad( g.type, g.count );
 		else
 			level thread spawn_special( g.type, g.count );
-		wait 1.5;
+		wait 0.5;
 	}
 }
 
@@ -499,6 +513,7 @@ alive_log( num )
 spawn_special( type, count )
 {
 	level endon( "surv_over" );
+	level endon( "wave_ended" );
 	if ( issubstr( type, "dog" ) && !level.surv_has_dogs )
 		type = "martyrdom"; // no dogs in this level: martyrdom soldiers instead
 	maps\_cod4mod_survival::log_line( "special " + type + " x" + count + " from " + kind_of( type ) + " spawners" );
@@ -519,6 +534,7 @@ spawn_special( type, count )
 spawn_bosses( bosses, delay )
 {
 	level endon( "surv_over" );
+	level endon( "wave_ended" );
 	if ( delay && !level.surv_aggressive )
 		level waittill( "surv_aggressive" );
 	jugs = 0;
@@ -539,6 +555,7 @@ spawn_bosses( bosses, delay )
 	for ( i = 0; i < bosses.size; i++ )
 	{
 		guy = spawn_guy( kind_of( bosses[ i ] ), spawn_point() );
+		level.surv_boss_pending--;
 		if ( !isdefined( guy ) )
 		{
 			enemy_lost();
@@ -556,6 +573,7 @@ spawn_bosses( bosses, delay )
 spawn_helis( count, delay )
 {
 	level endon( "surv_over" );
+	level endon( "wave_ended" );
 	if ( delay && !level.surv_aggressive )
 		level waittill( "surv_aggressive" );
 	maps\_cod4mod_survival::splash( "ATTACK HELICOPTER", "Enemy helicopter inbound. Use rockets.", ( 1, 0.4, 0.3 ) );
@@ -573,6 +591,12 @@ heli_attack()
 	from = spawn_point( 2500, 5000 ) + ( 0, 0, 1400 );
 	angles = vectortoangles( ( p.origin[ 0 ] - from[ 0 ], p.origin[ 1 ] - from[ 1 ], 0 ) );
 	heli = spawnvehicle( cfg.heli_model, "surv_heli", cfg.heli_type, from, ( 0, angles[ 1 ], 0 ) );
+	level.surv_boss_pending--;
+	if ( !isdefined( heli ) )
+	{
+		enemy_lost();
+		return;
+	}
 	heli.vehicletype = cfg.heli_type; // spawnvehicle() leaves the script field unset (maps\_vehicle::vehicle_spawn sets it too)
 	heli.script_team = "axis";
 	heli.delete_on_death = true;
@@ -583,7 +607,6 @@ heli_attack()
 	heli.maxhealth = 100000; // the script keeps the helicopter's health (heli_damage)
 	heli.health = 100000;
 	level.surv_helis++;
-	level.surv_heli_list[ level.surv_heli_list.size ] = heli;
 	maps\_cod4mod_survival::log_line( "heli " + cfg.heli_type + " spawned at " + from );
 	heli thread heli_death_log();
 	heli thread heli_fly();
@@ -762,7 +785,7 @@ setup_enemy( type )
 	self.maxsightdistsqrd = 2000 * 2000;
 	if ( sniper( self.weapon ) )
 		self.maxsightdistsqrd = 3500 * 3500;
-	health = int( info.health * ( 1 + level.surv_repeated * 0.1 ) );
+	health = ai_health( info );
 	self.health = health;
 	self.maxhealth = health;
 	if ( self.type != "dog" )
@@ -775,6 +798,9 @@ setup_enemy( type )
 		self.grenadeammo = 1;
 		if ( type == "easy" )
 			self.grenadeammo = 0;
+		self.ignoresuppression = true;
+		self.suppressionwait = 0;
+		self thread sight_fire_guard();
 	}
 	if ( issubstr( type, "jug" ) )
 	{
@@ -789,16 +815,74 @@ setup_enemy( type )
 		self thread martyrdom();
 }
 
+sight_fire_guard()
+{
+	self endon( "death" );
+	for ( ;; )
+	{
+		if ( level.surv_over )
+			return;
+		if ( isdefined( level.player ) && self cansee( level.player ) )
+			self.dontevershoot = false;
+		else
+			self.dontevershoot = true;
+		wait 0.15;
+	}
+}
+
+ai_health( info )
+{
+	return int( info.health * ( 1 + level.surv_repeated * 0.1 ) * 4 );
+}
+
+mw3_class_scale( attacker, type )
+{
+	if ( !isdefined( type ) || !issubstr( type, "BULLET" ) || !isdefined( attacker ) )
+		return 1;
+	w = undefined;
+	if ( isplayer( attacker ) )
+		w = attacker getcurrentweapon();
+	else if ( isai( attacker ) )
+		w = attacker.weapon;
+	if ( !isdefined( w ) || w == "none" )
+		return 1;
+	if ( sniper( w ) )
+		return 1;
+	switch ( weaponclass( w ) )
+	{
+		case "rifle": return 0.42;
+		case "smg": return 0.40;
+		case "mg": return 0.35;
+		case "pistol": return 0.28;
+		case "spread": return 0.45;
+	}
+	return 1;
+}
+
 enemy_hits()
 {
 	self endon( "death" );
 	for ( ;; )
 	{
-		self waittill( "damage", amount, attacker );
+		self waittill( "damage", amount, attacker, direction_vec, point, type );
+		if ( isdefined( self.surv_boost_time ) && self.surv_boost_time == gettime() && amount == self.surv_boost )
+			continue;
 		if ( isdefined( attacker ) && attacker == level.player )
 		{
 			level.player.surv_hits++;
 			maps\_cod4mod_survival::hitmarker();
+		}
+		extra = int( amount * ( mw3_class_scale( attacker, type ) * 4 - 1 ) + 0.5 );
+		if ( extra >= 1 )
+		{
+			self.surv_boost = extra;
+			self.surv_boost_time = gettime();
+			self.surv_boost_loc = self.damagelocation;
+			self.surv_boost_type = type;
+			if ( isdefined( attacker ) )
+				self dodamage( extra, self.origin, attacker );
+			else
+				self dodamage( extra, self.origin );
 		}
 	}
 }
@@ -806,6 +890,8 @@ enemy_hits()
 enemy_death()
 {
 	self waittill( "death", attacker, type );
+	if ( isdefined( self ) && isdefined( self.surv_leader ) )
+		level.surv_leader_lost = true;
 	enemy_lost();
 	if ( !isdefined( self ) )
 		return;
@@ -818,7 +904,13 @@ enemy_death()
 	p.surv_kills++;
 	p.surv_wave_kills++;
 	xp = self.surv_xp;
-	if ( isdefined( self.damagelocation ) && ( self.damagelocation == "head" || self.damagelocation == "helmet" ) && ( !isdefined( type ) || type != "MOD_MELEE" ) )
+	loc = self.damagelocation;
+	if ( isdefined( self.surv_boost_time ) && self.surv_boost_time == gettime() )
+	{
+		loc = self.surv_boost_loc;
+		type = self.surv_boost_type;
+	}
+	if ( isdefined( loc ) && ( loc == "head" || loc == "helmet" ) && ( !isdefined( type ) || type != "MOD_MELEE" ) )
 	{
 		p.surv_headshots++;
 		p.surv_wave_headshots++;

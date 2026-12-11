@@ -415,8 +415,8 @@ void survivalCompass(bool on) {
     c.list.pop_back();
     struct Marker { const char* material; float w, h, r, g, b; int count; };
     // the armories by type: weapons (a rifle), equipment (a grenade), air support (a jet)
-    for (const Marker& k : {Marker{"white", 4, 4, 1, 0.15f, 0.1f, 24}, Marker{"surv_mm_weapons", 18, 9, 1, 1, 1, 1}, Marker{"surv_mm_equipment", 11, 11, 1, 1, 1, 1},
-             Marker{"compass_objpoint_airstrike", 13, 13, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 16, 1, 1, 1, 3}}) {
+    for (const Marker& k : {Marker{"white", 4, 4, 1, 0.15f, 0.1f, 24}, Marker{"surv_mm_weapons", 16, 8, 1, 1, 1, 1}, Marker{"surv_mm_equipment", 11, 11, 1, 1, 1, 1},
+             Marker{"compass_objpoint_airstrike", 12, 12, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 16, 1, 1, 1, 3}}) {
         void* mat = material(k.material);
         for (int n = 0; n < k.count; ++n) {
             c.own.push_back(*like);
@@ -583,11 +583,15 @@ void survivalArmory(const char* s) {
         keep(f[2]);
         ui::Item* back = armoryItem(deco, -310, 56, 620, 372, "", 0.3f, 8);
         back->window.style = 1;
-        back->window.backColor[0] = back->window.backColor[1] = back->window.backColor[2] = 0.05f, back->window.backColor[3] = 0.85f;
+        back->window.backColor[0] = 0.04f, back->window.backColor[1] = 0.05f, back->window.backColor[2] = 0.07f, back->window.backColor[3] = 0.90f;
         armory.title = armoryItem(deco, -310, 56, 620, 30, armory.text.front().c_str(), 0.42f, 8);
         armory.title->window.style = 1;
-        armory.title->window.backColor[0] = armory.title->window.backColor[1] = armory.title->window.backColor[2] = 0.15f, armory.title->window.backColor[3] = 0.95f;
+        armory.title->window.backColor[0] = 0.11f, armory.title->window.backColor[1] = 0.13f, armory.title->window.backColor[2] = 0.17f, armory.title->window.backColor[3] = 0.96f;
+        ui::Item* accent = armoryItem(deco, -310, 86, 620, 2, "", 0.1f, 8);
+        accent->window.style = 1;
+        accent->window.backColor[0] = 0.85f, accent->window.backColor[1] = 0.65f, accent->window.backColor[2] = 0.2f, accent->window.backColor[3] = 0.95f;
         armory.cash = armoryItem(deco, 110, 56, 200, 30, "", 0.38f, 10);
+        armory.cash->window.foreColor[0] = 0.55f, armory.cash->window.foreColor[1] = 1.0f, armory.cash->window.foreColor[2] = 0.55f, armory.cash->window.foreColor[3] = 1.0f;
         const float top = tabNames.empty() ? 94.0f : 118.0f;
         const int perCol = tabNames.empty() ? 13 : 12;
         for (int r = 0; r < count; ++r) {
@@ -609,17 +613,20 @@ void survivalArmory(const char* s) {
             tab->action = armory.actions.back().c_str();
             armory.tabs.push_back(tab);
         }
-        ui::Item* panel = armoryItem(deco, 92, top, 212, 380 - top, "", 0.3f, 8);
+        ui::Item* panel = armoryItem(deco, 92, top, 212, 386 - top, "", 0.3f, 8);
         panel->window.style = 1;
-        panel->window.backColor[0] = panel->window.backColor[1] = panel->window.backColor[2] = 0.12f, panel->window.backColor[3] = 0.8f;
-        armory.pic = armoryItem(deco, 102, top + 10, 192, 96, "", 0.3f, 8);
+        panel->window.backColor[0] = 0.09f, panel->window.backColor[1] = 0.10f, panel->window.backColor[2] = 0.13f, panel->window.backColor[3] = 0.88f;
+        ui::Item* picBox = armoryItem(deco, 100, top + 8, 196, 92, "", 0.3f, 8);
+        picBox->window.style = 1;
+        picBox->window.backColor[0] = 0.05f, picBox->window.backColor[1] = 0.06f, picBox->window.backColor[2] = 0.08f, picBox->window.backColor[3] = 0.92f;
+        armory.pic = armoryItem(deco, 102, top + 10, 192, 88, "", 0.3f, 8);
         armory.pic->window.style = 3; // the item's picture
         armory.pic->window.background = nullptr;
         armory.pic->window.rect.w = armory.pic->window.rectClient.w = 0; // nothing until a row is highlighted
         for (float& c : armory.pic->window.foreColor) c = 1;
-        armory.picName = armoryItem(deco, 92, top + 116, 212, 24, "", 0.36f, 9);
-        armory.picDesc = armoryItem(deco, 92, top + 142, 212, 20, "", 0.26f, 9);
-        armory.picCost = armoryItem(deco, 92, top + 168, 212, 24, "", 0.34f, 9);
+        armory.picName = armoryItem(deco, 96, top + 108, 204, 24, "", 0.36f, 9);
+        armory.picDesc = armoryItem(deco, 96, top + 136, 204, 42, "", 0.25f, 9);
+        armory.picCost = armoryItem(deco, 96, top + 184, 204, 24, "", 0.34f, 9);
         armory.info = armoryItem(deco, -310, 398, 400, 24, "", 0.3f, 8);
         ui::Item* backButton = armoryItem(press, 200, 396, 104, 26, "Back", 0.34f, 9);
         backButton->window.style = 1;
@@ -655,6 +662,16 @@ void survivalArmory(const char* s) {
     m->onClose = "\"execnow\" \"set cod4mod_surv_buy close\" ; ";
     m->onEsc = "\"close\" \"pausedmenu\" ; ";
 }
+// Native aspect ratio (width / height) of CoD4 HUD/armory icons: 1:1 for square icons/pistols/grenades, 2:1 for long guns.
+static float iconRatio(const std::string& name) {
+    if (name.empty()) return 1.0f;
+    for (const char* sq : {"compass_objpoint_", "specialty_", "hud_us_", "surv_way_equipment", "surv_way_air",
+                           "grenade", "flash", "smoke", "claymore", "c4", "pistol", "beretta", "m9", "colt45", "usp", "desert_eagle", "deagle", "ammo", "armor", "revive"}) {
+        if (name.find(sq) != std::string::npos) return 1.0f;
+    }
+    return 2.0f;
+}
+
 // per frame: the highlighted row fills the panel
 static void armoryFrame() {
     if (!endScreen || !endScreen->menu || endScreen->menu->items != armory.list.data() || armory.rows.empty()) return;
@@ -663,16 +680,36 @@ static void armoryFrame() {
         float* back = armory.rows[r]->window.backColor;
         const bool on = (armory.rows[r]->window.dynamicFlags & 2) != 0; // WINDOW_HASFOCUS: the mouse or the arrow keys
         if (on) focus = static_cast<int>(r);
-        back[0] = on ? 0.75f : 0.2f, back[1] = on ? 0.6f : 0.2f, back[2] = on ? 0.2f : 0.2f, back[3] = on ? 0.55f : 0.6f; // MW3's amber bar
+        back[0] = on ? 0.78f : 0.14f, back[1] = on ? 0.58f : 0.16f, back[2] = on ? 0.16f : 0.20f, back[3] = on ? 0.78f : 0.65f; // MW3's amber bar
     }
     if (focus < 0 || focus == armory.shown || focus >= static_cast<int>(armory.data.size())) return;
     armory.shown = focus;
     const ArmoryRow& d = armory.data[focus];
     armory.pic->window.background = d.icon.empty() ? nullptr : material(d.icon.c_str());
-    armory.pic->window.rect.w = armory.pic->window.rectClient.w = armory.pic->window.background ? 192.0f : 0.0f;
+    if (armory.pic->window.background) {
+        const int sw = *reinterpret_cast<const int*>(0x720080), sh = *reinterpret_cast<const int*>(0x720084);
+        float ws = (sw > 0 && sh > 0) ? (4.0f / 3.0f) / (static_cast<float>(sw) / static_cast<float>(sh)) : 1.0f;
+        if (ws < 0.5f) ws = 0.5f; else if (ws > 1.2f) ws = 1.2f;
+        const float boxX = 102.0f, boxY = (armory.tabs.empty() ? 94.0f : 118.0f) + 10.0f, boxW = 192.0f, boxH = 88.0f;
+        const float ratio = iconRatio(d.icon) * ws;
+        float w = boxW, h = w / ratio;
+        if (h > boxH) { h = boxH; w = h * ratio; }
+        const float x = boxX + (boxW - w) * 0.5f, y = boxY + (boxH - h) * 0.5f;
+        armory.pic->window.rect.x = armory.pic->window.rectClient.x = x;
+        armory.pic->window.rect.y = armory.pic->window.rectClient.y = y;
+        armory.pic->window.rect.w = armory.pic->window.rectClient.w = w;
+        armory.pic->window.rect.h = armory.pic->window.rectClient.h = h;
+    } else {
+        armory.pic->window.rect.w = armory.pic->window.rectClient.w = 0.0f;
+    }
     armory.picName->text = keep(d.name);
     armory.picDesc->text = keep(d.desc);
-    armory.picCost->text = keep(d.state.empty() || d.state == "AMMO" || d.state == "OWNED" ? "$" + d.cost : d.state);
+    const bool can = d.state.empty() || d.state == "AMMO" || d.state == "OWNED";
+    armory.picCost->text = keep(can ? "$" + d.cost : d.state);
+    armory.picCost->window.foreColor[0] = can ? 0.55f : 0.65f;
+    armory.picCost->window.foreColor[1] = can ? 1.0f : 0.65f;
+    armory.picCost->window.foreColor[2] = can ? 0.55f : 0.65f;
+    armory.picCost->window.foreColor[3] = 1.0f;
 }
 
 // "mm <kind> <x> <y> ...": the minimap's markers from the script, x and y in pixels from the map's middle (the player).
@@ -722,7 +759,7 @@ void survivalFrame() {
     static const char* range = nullptr; // compassMaxRange's dvar_t (value at +0xC), found once by name (Dvar_FindVar)
     if (!range) range = reinterpret_cast<const char* (*)(const char*)>(0x587B00)("compassMaxRange");
     const float r = range && *reinterpret_cast<const float*>(range + 0xC) > 0 ? *reinterpret_cast<const float*>(range + 0xC) : 3500;
-    const float fx = axis[0] / flat, fy = axis[1] / flat, scale = 51 / r;
+    const float fx = axis[0] / flat, fy = axis[1] / flat, scale = 102.0f / r;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
     for (int k = 0; k < n; ++k) {
         const float dx = worldMarks[k].x - org[0], dy = worldMarks[k].y - org[1];

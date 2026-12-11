@@ -79,9 +79,15 @@ void viewKick(bool survival) {
 namespace readyKey {
 WNDPROC original;
 LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && wp == VK_F5 && dvarInt("cod4mod_enemy") == 2) {
-        if (msg == WM_KEYDOWN && !(lp & 0x40000000)) addText("set cod4mod_surv_ready 1"); // not on auto-repeat
-        return 0;
+    if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && dvarInt("cod4mod_enemy") == 2) {
+        if (wp == VK_F5) {
+            if (msg == WM_KEYDOWN && !(lp & 0x40000000)) addText("set cod4mod_surv_ready 1"); // not on auto-repeat
+            return 0;
+        }
+        if (wp == '6') {
+            if (msg == WM_KEYDOWN && !(lp & 0x40000000)) addText("set cod4mod_surv_streak 1"); // MW3-style air support key
+            return 0;
+        }
     }
     return CallWindowProcA(original, w, msg, wp, lp);
 }

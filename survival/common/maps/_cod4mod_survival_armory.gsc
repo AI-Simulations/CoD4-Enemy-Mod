@@ -62,6 +62,18 @@ preload()
 			level.surv_items[ a ][ level.surv_items[ a ].size ] = it;
 		}
 	}
+	// Extra equipment, air support streaks, and MW3-style perks (appended dynamically across all 16 maps)
+	add_extra_item( 1, "ammo", "ammo", "Full Ammo Resupply", 750, 0, "compass_objpoint_ammo" );
+	add_extra_item( 1, "sentry", "sentry", "Auto-Sentry Turret", 3000, 6, "surv_way_equipment" );
+	add_extra_item( 1, "heavy_armor", "heavy_armor", "Heavy Ballistic Armor", 3500, 12, "specialty_pistoldeath" );
+	add_extra_item( 2, "predator", "predator", "Predator Missile", 2500, 2, "compass_objpoint_airstrike" );
+	add_extra_item( 2, "chopper_support", "chopper_support", "Attack Helicopter", 4500, 10, "compass_objpoint_helicopter" );
+	add_extra_item( 2, "perk_fastreload", "perk_fastreload", "Perk: Sleight of Hand", 3000, 4, "surv_way_weapons" );
+	add_extra_item( 2, "perk_steadyaim", "perk_steadyaim", "Perk: Steady Aim", 3000, 5, "surv_way_weapons" );
+	add_extra_item( 2, "perk_bulletdamage", "perk_bulletdamage", "Perk: Stopping Power", 4000, 8, "surv_way_weapons" );
+	add_extra_item( 2, "perk_rof", "perk_rof", "Perk: Double Tap", 4000, 9, "surv_way_weapons" );
+	add_extra_item( 2, "perk_longersprint", "perk_longersprint", "Perk: Extreme Conditioning", 3000, 6, "surv_way_air" );
+	add_extra_item( 2, "perk_armorvest", "perk_armorvest", "Perk: Juggernaut", 5000, 14, "specialty_pistoldeath" );
 	// the weapon armory's tabs: its weapon classes in table order, then the upgrades of the gun in hand
 	level.surv_tabs = [];
 	items = level.surv_items[ 0 ];
@@ -70,6 +82,26 @@ preload()
 			level.surv_tabs[ level.surv_tabs.size ] = items[ i ].tab;
 	if ( level.surv_tabs.size )
 		level.surv_tabs[ level.surv_tabs.size ] = "Upgrades";
+}
+
+add_extra_item( armory, kind, weapon, name, cost, rank, icon )
+{
+	items = level.surv_items[ armory ];
+	for ( i = 0; i < items.size; i++ )
+		if ( items[ i ].kind == kind )
+			return;
+	it = spawnstruct();
+	it.kind = kind;
+	it.weapon = weapon;
+	it.name = name;
+	it.cost = cost;
+	it.rank = rank;
+	if ( isdefined( icon ) && icon != "" )
+	{
+		it.icon = icon;
+		precacheshader( icon );
+	}
+	level.surv_items[ armory ][ items.size ] = it;
 }
 
 // the armory gun a weapon is (itself, or the base of an upgrade), or undefined
@@ -213,6 +245,7 @@ init()
 	level.surv_hint_text = "";
 	level.player thread proximity();
 	level.player thread markers();
+	level thread streak_monitor();
 	if ( getdvarint( "cod4mod_surv_open" ) )
 		for ( a = 0; a < 3; a++ )
 			unlock_armory( a );
@@ -445,12 +478,32 @@ item_text( it )
 			return "Remote explosives: throw, then detonate";
 		case "armor":
 			return "Absorbs 250 damage before your health";
+		case "heavy_armor":
+			return "Upgrades body armor to 400 capacity";
+		case "sentry":
+			return "Deploys an automated sentry turret at your position";
 		case "revive":
 			return "Get back up once when you go down";
 		case "airstrike":
-			return "Mark a target: jets bomb the area";
+			return "Press [6] anytime to mark a target for jets";
+		case "predator":
+			return "Press [6] anytime to call a pinpoint missile strike";
+		case "chopper_support":
+			return "Press [6] anytime for 30s of helicopter gunship cover";
 		case "squad":
-			return "A friendly squad fights with you";
+			return "Press [6] anytime to deploy a friendly Delta squad";
+		case "perk_fastreload":
+			return "Permanent perk: reload weapons much faster";
+		case "perk_steadyaim":
+			return "Permanent perk: tighter hip-fire accuracy";
+		case "perk_bulletdamage":
+			return "Permanent perk: increased bullet damage";
+		case "perk_rof":
+			return "Permanent perk: faster weapon rate of fire";
+		case "perk_longersprint":
+			return "Permanent perk: longer sprint and +12% move speed";
+		case "perk_armorvest":
+			return "Permanent perk: raises max health to 550";
 	}
 	return "";
 }
@@ -464,13 +517,23 @@ item_state( it )
 		return "AMMO";
 	if ( it.kind == "attach" && self hasweapon( it.weapon ) )
 		return "OWNED";
+	if ( issubstr( it.kind, "perk_" ) && isdefined( self.surv_perks ) && isdefined( self.surv_perks[ it.kind ] ) )
+		return "OWNED";
 	if ( it.kind == "armor" && self.surv_armor >= 250 )
+		return "FULL";
+	if ( it.kind == "heavy_armor" && self.surv_armor >= 400 )
 		return "FULL";
 	if ( it.kind == "revive" && self.surv_revives >= 1 )
 		return "FULL";
+	if ( it.kind == "sentry" && isdefined( level.surv_sentry_active ) )
+		return "ACTIVE";
+	if ( ( it.kind == "airstrike" || it.kind == "predator" || it.kind == "chopper_support" || it.kind == "squad" ) && isdefined( self.surv_streak ) && self.surv_streak == it.kind )
+		return "READY [6]";
 	if ( it.kind == "squad" && isdefined( level.surv_squad_alive ) && level.surv_squad_alive > 0 )
 		return "ACTIVE";
 	if ( it.kind == "airstrike" && isdefined( level.surv_airstrike ) )
+		return "ACTIVE";
+	if ( it.kind == "chopper_support" && isdefined( level.surv_chopper_support ) )
 		return "ACTIVE";
 	return "";
 }
@@ -560,19 +623,71 @@ buy( it )
 			return it.name + ": select with the C4 key";
 		case "armor":
 			p.surv_armor = 250;
+			maps\_cod4mod_survival::hud_update();
 			return "Body armor restored";
+		case "heavy_armor":
+			p.surv_max_armor = 400;
+			p.surv_armor = 400;
+			maps\_cod4mod_survival::hud_update();
+			return "Heavy armor equipped (400)";
+		case "sentry":
+			level thread deploy_sentry();
+			return "Auto-sentry deployed";
 		case "revive":
 			p.surv_revives = 1;
 			maps\_cod4mod_survival::hud_update();
 			return "Self-revive ready";
 		case "airstrike":
-			level thread airstrike();
-			return "Close the armory and mark the target";
+		case "predator":
+		case "chopper_support":
 		case "squad":
-			level thread squad();
-			return "Friendly squad inbound";
+			p.surv_streak = it.kind;
+			p.surv_streak_name = it.name;
+			maps\_cod4mod_survival::hud_update();
+			return it.name + " ready - press [6] to call";
+		case "perk_fastreload":
+		case "perk_steadyaim":
+		case "perk_bulletdamage":
+		case "perk_rof":
+		case "perk_longersprint":
+		case "perk_armorvest":
+			return give_perk( it.kind, it.name );
 	}
 	return "";
+}
+
+give_perk( kind, name )
+{
+	p = level.player;
+	if ( !isdefined( p.surv_perks ) )
+		p.surv_perks = [];
+	p.surv_perks[ kind ] = true;
+	switch ( kind )
+	{
+		case "perk_fastreload":
+			p setperk( "specialty_fastreload" );
+			break;
+		case "perk_steadyaim":
+			p setperk( "specialty_bulletaccuracy" );
+			break;
+		case "perk_bulletdamage":
+			p setperk( "specialty_bulletdamage" );
+			break;
+		case "perk_rof":
+			p setperk( "specialty_rof" );
+			break;
+		case "perk_longersprint":
+			p setperk( "specialty_longersprint" );
+			p setmovespeedscale( 1.12 );
+			break;
+		case "perk_armorvest":
+			p.maxhealth = 550;
+			p.health = 550;
+			p.surv_jugg = true;
+			break;
+	}
+	maps\_cod4mod_survival::splash( name, "Perk active", ( 0.55, 0.85, 1 ) );
+	return name + " active";
 }
 
 // an upgrade: the gun in hand becomes its variant with the attachment, with the rounds it had (clip and reserve)
@@ -611,21 +726,71 @@ give_gun( weapon )
 }
 
 // ---------------------------------------------------------------------------------
-//	Air support: an airstrike on the spot the player marks with Fire, a friendly squad from the level's allies
+//	Air support & streaks: MW3 MP-style on-demand calling via [6] (cod4mod_surv_streak)
 // ---------------------------------------------------------------------------------
-airstrike()
+streak_monitor()
 {
 	level endon( "surv_over" );
-	level.surv_airstrike = true;
-	p = level.player;
-	while ( isdefined( p.surv_menu ) )
-		wait 0.05;
-	wait 0.3;
-	h = maps\_cod4mod_survival::big_elem( 42, 1.2, "AIRSTRIKE: aim and press FIRE", ( 1, 0.6, 0.4 ) ); // where the armory hint is (hidden meanwhile)
-	p.surv_marking = true;
-	spot = undefined;
-	for ( t = 0; t < 15; t += 0.05 )
+	setdvar( "cod4mod_surv_streak", "0" );
+	for ( ;; )
 	{
+		wait 0.05;
+		if ( !getdvarint( "cod4mod_surv_streak" ) )
+			continue;
+		setdvar( "cod4mod_surv_streak", "0" );
+		p = level.player;
+		if ( !isdefined( p.surv_streak ) || isdefined( p.surv_menu ) || isdefined( p.surv_marking ) )
+			continue;
+		kind = p.surv_streak;
+		if ( kind == "airstrike" || kind == "predator" )
+		{
+			spot = mark_target( kind );
+			if ( !isdefined( spot ) )
+				continue;
+			p.surv_streak = undefined;
+			p.surv_streak_name = undefined;
+			maps\_cod4mod_survival::hud_update();
+			if ( kind == "airstrike" )
+				level thread airstrike( spot );
+			else
+				level thread predator( spot );
+		}
+		else if ( kind == "chopper_support" )
+		{
+			p.surv_streak = undefined;
+			p.surv_streak_name = undefined;
+			maps\_cod4mod_survival::hud_update();
+			level thread chopper_support();
+		}
+		else if ( kind == "squad" )
+		{
+			p.surv_streak = undefined;
+			p.surv_streak_name = undefined;
+			maps\_cod4mod_survival::hud_update();
+			level thread squad();
+		}
+	}
+}
+
+mark_target( kind )
+{
+	p = level.player;
+	label = "AIRSTRIKE";
+	if ( kind == "predator" )
+		label = "PREDATOR MISSILE";
+	h = maps\_cod4mod_survival::big_elem( 42, 1.2, label + ": Aim & press FIRE to call (MELEE to cancel)", ( 1, 0.75, 0.3 ) );
+	p.surv_marking = true;
+	wait 0.2;
+	spot = undefined;
+	for ( ;; )
+	{
+		if ( level.surv_over || isdefined( p.surv_menu ) )
+			break;
+		if ( p meleebuttonpressed() )
+		{
+			iprintln( label + " cancelled" );
+			break;
+		}
 		if ( p attackbuttonpressed() || getdvar( "cod4mod_surv_cmd" ) == "mark" )
 		{
 			setdvar( "cod4mod_surv_cmd", "" );
@@ -638,9 +803,16 @@ airstrike()
 	}
 	h destroy();
 	p.surv_marking = undefined;
+	return spot;
+}
+
+airstrike( spot )
+{
+	level endon( "surv_over" );
+	level.surv_airstrike = true;
+	p = level.player;
 	if ( !isdefined( spot ) )
 	{
-		// no mark: the strike goes to the nearest group of enemies
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
 		if ( !ai.size )
 		{
@@ -651,7 +823,7 @@ airstrike()
 	}
 	maps\_cod4mod_survival::splash( "AIRSTRIKE INBOUND", "Danger close. Stay clear of the mark.", ( 1, 0.6, 0.4 ) );
 	maps\_cod4mod_survival::log_line( "airstrike at " + spot );
-	wait 3;
+	wait 2.5;
 	dir = vectornormalize( ( spot[ 0 ] - p.origin[ 0 ], spot[ 1 ] - p.origin[ 1 ], 0 ) );
 	if ( dir[ 0 ] == 0 && dir[ 1 ] == 0 )
 		dir = ( 1, 0, 0 );
@@ -668,13 +840,105 @@ airstrike()
 		safe = distance( at, p.origin ) < 450;
 		if ( safe )
 			p enableinvulnerability();
-		radiusdamage( at + ( 0, 0, 16 ), 420, 1200, 120, p );
+		radiusdamage( at + ( 0, 0, 16 ), 420, 1400, 180, p );
 		if ( safe )
 			p disableinvulnerability();
 		earthquake( 0.5, 0.8, at, 1600 );
 		wait 0.18;
 	}
 	level.surv_airstrike = undefined;
+}
+
+predator( spot )
+{
+	level endon( "surv_over" );
+	p = level.player;
+	maps\_cod4mod_survival::splash( "PREDATOR MISSILE INBOUND", "Impact imminent", ( 1, 0.7, 0.3 ) );
+	maps\_cod4mod_survival::log_line( "predator at " + spot );
+	wait 1.8;
+	playfx( level.surv_fx, spot );
+	thread boom_sound( spot );
+	safe = distance( spot, p.origin ) < 520;
+	if ( safe )
+		p enableinvulnerability();
+	radiusdamage( spot + ( 0, 0, 24 ), 520, 3200, 300, p );
+	if ( safe )
+		p disableinvulnerability();
+	earthquake( 0.7, 1.0, spot, 2000 );
+}
+
+chopper_support()
+{
+	level endon( "surv_over" );
+	level.surv_chopper_support = true;
+	p = level.player;
+	maps\_cod4mod_survival::splash( "ATTACK HELICOPTER INBOUND", "30 seconds of air cover", ( 0.55, 0.85, 1 ) );
+	maps\_cod4mod_survival::log_line( "chopper support active" );
+	end = gettime() + 30000;
+	while ( gettime() < end )
+	{
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		if ( ai.size > 0 )
+		{
+			target = ai[ randomint( ai.size ) ];
+			if ( isdefined( target ) && isalive( target ) )
+			{
+				at = target.origin;
+				playfx( level.surv_fx_small, at + ( 0, 0, 20 ) );
+				thread boom_sound( at );
+				safe = distance( at, p.origin ) < 260;
+				if ( safe )
+					p enableinvulnerability();
+				radiusdamage( at + ( 0, 0, 16 ), 220, 650, 90, p );
+				if ( safe )
+					p disableinvulnerability();
+			}
+		}
+		wait 1.6;
+	}
+	level.surv_chopper_support = undefined;
+}
+
+deploy_sentry()
+{
+	level endon( "surv_over" );
+	level.surv_sentry_active = true;
+	p = level.player;
+	fwd = anglestoforward( ( 0, p.angles[ 1 ], 0 ) );
+	pos = p.origin + vector_multiply( fwd, 64 );
+	trace = bullettrace( pos + ( 0, 0, 40 ), pos - ( 0, 0, 100 ), false, p );
+	if ( trace[ "fraction" ] < 1 )
+		pos = trace[ "position" ];
+	turret = spawn( "script_model", pos );
+	turret setmodel( level.surv.crate );
+	turret.angles = ( 0, p.angles[ 1 ], 0 );
+	maps\_cod4mod_survival::splash( "AUTO-SENTRY DEPLOYED", "Scanning for hostiles (90s)", ( 0.55, 1, 0.55 ) );
+	end = gettime() + 90000;
+	while ( gettime() < end )
+	{
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		best = undefined;
+		bestd = 1600;
+		for ( i = 0; i < ai.size; i++ )
+		{
+			d = distance( turret.origin, ai[ i ].origin );
+			if ( d < bestd && sighttracepassed( turret.origin + ( 0, 0, 36 ), ai[ i ].origin + ( 0, 0, 48 ), false, turret ) )
+			{
+				bestd = d;
+				best = ai[ i ];
+			}
+		}
+		if ( isdefined( best ) && isalive( best ) )
+		{
+			best dodamage( 140, turret.origin + ( 0, 0, 36 ), p );
+			turret playsound( "SP_hit_alert" );
+			wait 0.25;
+		}
+		else
+			wait 0.4;
+	}
+	turret delete();
+	level.surv_sentry_active = undefined;
 }
 
 boom_sound( at )

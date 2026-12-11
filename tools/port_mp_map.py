@@ -878,7 +878,7 @@ def build(short, gsc_only=False):
     print("  armories %s, %d units from the start, %d apart at least" % ([gv(a) for a in armories], max(math.dist(a, start) for a in armories),
           min(math.dist(a, b) for a in armories for b in armories if a is not b)))
     sp_points = spread([min(walk, key=lambda n: math.dist(n, s)) for s in spawns] + sorted(walk, key=lambda n: math.dist(n, start)), 200, 120)
-    keep = [e for e in ents if not re.match(r"weapon_|misc_turret|mp_", e.get("classname", "")) and not re.search(r"sab_|sd_|bomb|flag|hq|dom_|ctf_|perk", e.get("targetname", "") + e.get("model", ""), re.I)]
+    keep = [e for e in ents if not re.match(r"weapon_|misc_turret|mp_", e.get("classname", "")) and not e.get("script_gameobjectname") and not re.search(r"sab_|sd_|bomb|flag|hq|dom_|ctf_|perk", e.get("targetname", "") + e.get("model", ""), re.I)]
     dest, dest_zones = destructibles(keep)
     models = sorted({e["model"] for e in keep if e.get("model", "") and not e["model"].startswith("*") and not e.get("destructible_type")})
     far = max(walk, key=lambda n: math.dist(n, start))

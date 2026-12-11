@@ -77,6 +77,20 @@ remove_mission_triggers()
 	doors = getentarray( "hiding_door_spawner", "script_noteworthy" );
 	for ( i = 0; i < doors.size; i++ )
 		doors[ i ] delete();
+	// Remove leftover MP gametype clip brushes (S&D/Sabotage/HQ/Domination invisible walls)
+	brushes = getentarray( "script_brushmodel", "classname" );
+	for ( i = 0; i < brushes.size; i++ )
+	{
+		b = brushes[ i ];
+		if ( isdefined( b.targetname ) && b.targetname == "surv_station_clip" )
+			continue;
+		if ( isdefined( b.script_gameobjectname ) && b.script_gameobjectname != "" )
+		{
+			b connectpaths();
+			b notsolid();
+			b delete();
+		}
+	}
 }
 
 start()
@@ -116,6 +130,7 @@ start()
 	level.surv_rank_xp = maps\_cod4mod_survival_tables::rank_xp();
 	p.surv_rank = rank_of( p.surv_xp );
 	level.surv_wave = 0;
+	level.surv_cleared = 0;
 	level.surv_left = 0;
 	level.surv_start_time = gettime();
 	level.surv_intermission = true;
@@ -194,12 +209,25 @@ loadout()
 	pistol = level.surv.pistol;
 	p giveweapon( pistol );
 	p givemaxammo( pistol );
-	if ( has_level_weapon( "fraggrenade" ) )
+	first = pistol;
+	if ( level.surv.tier == 4 )
+	{
+		if ( has_level_weapon( "m16_reflex_mp" ) )
+			first = "m16_reflex_mp";
+		else if ( has_level_weapon( "m16_basic" ) )
+			first = "m16_basic";
+		if ( first != pistol )
+		{
+			p giveweapon( first );
+			p givemaxammo( first );
+		}
+	}
+	if ( level.surv.tier <= 2 && has_level_weapon( "fraggrenade" ) )
 	{
 		p giveweapon( "fraggrenade" );
 		p setweaponammoclip( "fraggrenade", 2 );
 	}
-	if ( has_level_weapon( "flash_grenade" ) )
+	if ( level.surv.tier < 4 && has_level_weapon( "flash_grenade" ) )
 	{
 		p setoffhandsecondaryclass( "flash" );
 		p giveweapon( "flash_grenade" );
@@ -211,7 +239,7 @@ loadout()
 	p setactionslot( 4, "" );
 	if ( isdefined( level.nightvision_enabled ) || isdefined( level.surv.night ) )
 		p setactionslot( 1, "nightvision" );
-	p switchtoweapon( pistol );
+	p switchtoweapon( first );
 }
 
 has_level_weapon( name )
@@ -393,19 +421,21 @@ armor_think()
 			continue;
 		if ( isdefined( self.surv_downed ) )
 		{
-			// in last stand a hit only drains the getup bar
-			if ( gettime() - self.surv_downed_time > 2000 && gettime() - self.surv_getup_hit > 200 )
+			// in last stand, real enemy fire drains the getup bar proportionally after brief grace
+			if ( gettime() - self.surv_downed_time > 800 && gettime() - self.surv_getup_hit > 100 )
 			{
-				self.surv_getup -= 0.1;
+				self.surv_getup -= max( 0.12, amount / 180.0 );
 				self.surv_getup_hit = gettime();
 			}
-			self setnormalhealth( 0.6 );
+			self setnormalhealth( max( 0.08, self.surv_getup * 0.6 ) );
 			self.surv_last_health = self.health;
 			continue;
 		}
 		before = self.surv_last_health;
 		engine = amount;
 		mapped = false;
+		is_nade = isdefined( type ) && ( type == "MOD_GRENADE" || type == "MOD_GRENADE_SPLASH" );
+		lethal_nade = is_nade && ( ( isdefined( attacker ) && attacker == self ) || amount >= 150 );
 		if ( isdefined( attacker ) && isai( attacker ) && isdefined( attacker.weapon ) && ( type == "MOD_RIFLE_BULLET" || type == "MOD_PISTOL_BULLET" ) )
 		{
 			mw3 = mw3_hit( attacker.weapon, distance( attacker.origin, self.origin ) );
@@ -417,7 +447,9 @@ armor_think()
 			}
 		}
 		loss = amount;
-		if ( self.surv_armor > 0 )
+		if ( lethal_nade )
+			loss = self.maxhealth;
+		else if ( self.surv_armor > 0 )
 		{
 			soak = int( min( amount, self.surv_armor ) );
 			self.surv_armor -= soak;
@@ -457,7 +489,7 @@ armor_think()
 				self.surv_dit_end = gettime() + 3000;
 				log_line( "death invulnerable for 3 s" );
 			}
-			if ( gettime() < self.surv_dit_end && type != "MOD_SUICIDE" )
+			if ( gettime() < self.surv_dit_end && type != "MOD_SUICIDE" && !lethal_nade )
 			{
 				left = 2;
 				self set_health( 2 );
@@ -585,7 +617,7 @@ last_stand()
 	self thread last_stand_hud_clear( elems ); // gone on revive, bleed-out or the end of the run, whatever downed the player
 	self.surv_getup = 0.5;
 	self.surv_getup_hit = gettime();
-	wait 2;
+	wait 0.8;
 	self.ignoreme = false;
 	revived = false;
 	for ( ;; )
@@ -701,8 +733,8 @@ save_progress()
 {
 	p = level.player;
 	logstring( "cmd:seta cod4mod_surv_xp " + p.surv_xp );
-	if ( level.surv_wave - 1 > getdvarint( "cod4mod_surv_best_" + level.script ) )
-		logstring( "cmd:seta cod4mod_surv_best_" + level.script + " " + ( level.surv_wave - 1 ) );
+	if ( level.surv_cleared > getdvarint( "cod4mod_surv_best_" + level.script ) )
+		logstring( "cmd:seta cod4mod_surv_best_" + level.script + " " + ( level.surv_cleared ) );
 }
 
 // ---------------------------------------------------------------------------------
@@ -718,8 +750,9 @@ waves()
 		wave = level.surv_wave;
 		level.surv_intermission = false;
 		hud_update();
-		splash( "WAVE", wave_line( wave ), ( 1, 0.85, 0.3 ), wave );
-		maps\_cod4mod_survival_ai::wave_spawn( wave );
+		row = maps\_cod4mod_survival_ai::wave_get( wave );
+		splash( "WAVE", wave_line( wave, row ), ( 1, 0.85, 0.3 ), wave );
+		maps\_cod4mod_survival_ai::wave_spawn( wave, row );
 		level notify( "wave_started", wave );
 		level.surv_wave_start = gettime();
 		level.player.surv_wave_damage = 0;
@@ -731,34 +764,36 @@ waves()
 		level notify( "wave_ended", wave );
 		hud_update();
 		splash( "SURVIVED WAVE", "", ( 0.5, 1, 0.5 ), wave );
+		level.surv_cleared = wave;
+		save_progress();
 		wave_reward( wave );
 		level.surv_wave++;
-		save_progress();
 		maps\_cod4mod_survival_armory::unlock( wave );
 		intermission();
 	}
 }
 
-wave_line( wave )
+wave_line( wave, row )
 {
 	if ( wave == 1 )
 		return "Hostiles inbound. Hold the area.";
-	if ( wave % 5 == 0 )
+	if ( row.bosses_ai.size )
 		return "Heavy enemy armor inbound.";
+	if ( row.bosses_nonai.size && isdefined( level.surv.heli_model ) )
+		return "Attack helicopters inbound.";
 	return "Enemy reinforcements inbound.";
 }
 
-// The first wave starts once the player moves, or after 15 s (MW3).
+// Let the player move or ready up before the five-second automatic start.
 intro_wait()
 {
-	// MW3: the first wave waits until the player is ready: he moves, or holds Use away from a crate. No time-out.
 	if ( !isdefined( level.surv_intro_done ) ) // the start banner first (controls frozen meanwhile)
 		level waittill_notify_or_timeout( "surv_intro_done", 8 );
 	// the hint has its own line under the wave counter (the "ready" line), which the splashes below never reach
 	level.hud[ "ready" ] settext( "Move, press F5 or hold [{+activate}] to start" );
 	level.hud[ "ready" ].alpha = 1;
 	setdvar( "cod4mod_surv_ready", "0" );
-	wait 1;
+	deadline = gettime() + 5000;
 	start = level.player.origin;
 	held = 0;
 	for ( ;; )
@@ -770,7 +805,7 @@ intro_wait()
 			held += 0.1;
 		else
 			held = 0;
-		if ( held >= 0.5 )
+		if ( held >= 0.5 || ( gettime() >= deadline && !getdvarint( "cod4mod_surv_manual_start" ) ) )
 			break;
 		wait 0.1;
 	}
@@ -801,6 +836,9 @@ wave_reward( wave )
 	total = 0;
 	for ( i = 0; i < parts.size; i++ )
 		total += parts[ i ];
+	give_xp( total, "wave" );
+	save_progress();
+	p playlocalsound( "mp_level_up" );
 	log_line( "wave " + wave + " reward " + total + " time " + time + " kills " + p.surv_wave_kills + " acc " + acc + " damage " + p.surv_wave_damage );
 	log_line( "wave bonus table starts at " + gettime() );
 	wait 0.3; // MW3's list ticks in fast: the whole table in about a second, a short hold, then a fade
@@ -841,9 +879,8 @@ wave_reward( wave )
 	v.sort = 26;
 	panel[ panel.size ] = t;
 	panel[ panel.size ] = v;
-	give_xp( total, "wave" );
 	log_line( "wave bonus table full at " + gettime() );
-	wait 3;
+	wait 3.7;
 	for ( i = 0; i < panel.size; i++ )
 	{
 		panel[ i ] fadeovertime( 0.4 );
@@ -875,6 +912,8 @@ intermission()
 		{
 			shown = secs;
 			level.hud[ "timer" ] settext( "Next wave in " + secs );
+			if ( secs <= 5 && secs >= 1 )
+				level.player playlocalsound( "ui_pulse_text_type" );
 		}
 		if ( level.player usebuttonpressed() && !isdefined( level.player.surv_near_armory ) && !isdefined( level.player.surv_menu ) )
 			held += 0.05;
@@ -910,7 +949,7 @@ game_over()
 	maps\_cod4mod_survival_ai::stop_all();
 	maps\_cod4mod_survival_armory::close_menu();
 	maps\_cod4mod_survival_armory::hint( "" );
-	waves = level.surv_wave - 1;
+	waves = level.surv_cleared;
 	if ( waves < 0 )
 		waves = 0;
 	best = getdvarint( "cod4mod_surv_best_" + level.script );
@@ -921,6 +960,8 @@ game_over()
 	if ( p.surv_shots > 0 )
 		acc = int( min( 100, 100 * p.surv_hits / p.surv_shots ) );
 	hud_hide();
+	setslowmotion( 1, 0.35, 0.8 );
+	p playlocalsound( "ui_pulse_text_delete" );
 
 	elems = [];
 	back = newhudelem();
@@ -931,17 +972,38 @@ game_over()
 	back.foreground = true;
 	back.sort = 20;
 	back setshader( "black", 640, 480 );
-	back.alpha = 0.8;
+	back.alpha = 0;
+	back fadeovertime( 0.8 );
+	back.alpha = 0.85;
 	elems[ elems.size ] = back;
 	gold = ( 1, 0.82, 0.35 );
-	elems[ elems.size ] = big_elem( -170, 2, "SURVIVAL OVER", ( 1, 0.45, 0.35 ) );
-	elems[ elems.size ] = big_elem( -138, 1.5, "Waves survived: " + waves, gold );
+	title = big_elem( -174, 2.2, "SURVIVAL OVER", ( 1, 0.38, 0.3 ) );
+	title.alpha = 0;
+	title fadeovertime( 0.5 );
+	title.alpha = 1;
+	elems[ elems.size ] = title;
+	divider = hud_bar( "center", "middle", -250, -152, 500, 2, gold, 0.85 );
+	divider.sort = 25;
+	elems[ elems.size ] = divider;
+	wtxt = big_elem( -136, 1.5, "Waves survived: " + waves, gold );
+	wtxt.alpha = 0;
+	wtxt fadeovertime( 0.4 );
+	wtxt.alpha = 1;
+	elems[ elems.size ] = wtxt;
 	note = "";
 	if ( waves > best )
 		note = "New best on " + level.surv.title + "!";
 	else
 		note = "Best on " + level.surv.title + ": wave " + best;
-	elems[ elems.size ] = big_elem( -116, 1.1, note, ( 0.8, 0.8, 0.8 ) );
+	ntxt = big_elem( -114, 1.1, note, ( 0.85, 0.85, 0.85 ) );
+	ntxt.alpha = 0;
+	ntxt fadeovertime( 0.4 );
+	ntxt.alpha = 1;
+	elems[ elems.size ] = ntxt;
+	wait 0.45;
+	setslowmotion( 0.35, 1, 0.5 );
+	if ( waves > best )
+		p playlocalsound( "mp_level_up" );
 	// two columns, as MW3's summary: performance and rewards
 	sections = [];
 	sections[ 0 ] = strtok( "Kills,Headshots,Accuracy (percent),Damage taken,Time (seconds)", "," );
@@ -973,12 +1035,20 @@ game_over()
 			y = -56 + i * 20;
 			l = hud_elem( "center", "middle", "left", x, y, "default", 1.3, ( 0.8, 0.8, 0.8 ) );
 			l settext( sections[ c ][ i ] );
+			l.alpha = 0;
+			l fadeovertime( 0.25 );
+			l.alpha = 1;
 			r = hud_elem( "center", "middle", "right", x + 230, y, "default", 1.3, ( 1, 1, 1 ) );
 			r setvalue( values[ c ][ i ] );
+			r.alpha = 0;
+			r fadeovertime( 0.25 );
+			r.alpha = 1;
 			l.sort = 25;
 			r.sort = 25;
 			elems[ elems.size ] = l;
 			elems[ elems.size ] = r;
+			p playlocalsound( "ui_pulse_text_type" );
+			wait 0.12;
 		}
 	}
 	// the rank: insignia, name, XP bar to the next rank
@@ -1089,6 +1159,8 @@ hud_init()
 	level.hud[ "revives" ] settext( "Self-revive ready" );
 	level.hud[ "revive_icon" ] = hud_elem( "right", "bottom", "right", -12, -106, "default", 1, ( 1, 1, 1 ) );
 	level.hud[ "revive_icon" ] setshader( "specialty_pistoldeath", 20, 20 ); // CoD4's Last Stand perk icon
+	level.hud[ "streak" ] = hud_elem( "right", "bottom", "right", -14, -74, "objective", 1.25, gold );
+	level.hud[ "streak" ].alpha = 0;
 	level.hud[ "popup" ] = hud_elem( "center", "middle", "left", 26, -18, "objective", 1.2, ( 0.55, 1, 0.55 ) );
 	level.hud[ "popup" ].label = &"SCRIPT_PLUS";
 	level.hud[ "popup" ].alpha = 0;
@@ -1121,7 +1193,10 @@ hud_think()
 		a = level.player.surv_armor;
 		if ( a != last )
 		{
-			level.hud[ "armor_bar" ] setshader( "white", int( max( 1, 108 * a / 250 ) ), 6 );
+			max_armor = 250;
+	if ( isdefined( level.player.surv_max_armor ) && level.player.surv_max_armor > 250 )
+		max_armor = level.player.surv_max_armor;
+	level.hud[ "armor_bar" ] setshader( "white", int( max( 1, 108 * a / max_armor ) ), 6 );
 			alpha = 1;
 			if ( a <= 0 )
 				alpha = 0.35;
@@ -1152,20 +1227,26 @@ minimap_dots()
 		wait 0.1;
 		p = level.player;
 		s = "mmw"; // world positions: the d3d9.dll places them on the minimap every frame from the current view
+		if ( isdefined( level.surv_armories ) )
+			for ( i = 0; i < level.surv_armories.size; i++ )
+				s += minimap_world( "a" + i, level.surv_armories[ i ].origin ); // always, locked ones too (on the edge when far)
+		if ( isdefined( level.surv_heli_list ) )
+			for ( i = 0; i < level.surv_heli_list.size; i++ )
+				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
+					s += minimap_world( "h", level.surv_heli_list[ i ].origin );
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
 		eye = p geteye();
 		shown = 0;
 		for ( i = 0; i < ai.size; i++ )
 		{
 			e = ai[ i ];
-			// on the map for 3 s after it fired, came within 900 units or was in sight within 2500 (dogs too); sight is
-			// traced for a few enemies per pass
+			// on the map for 3 s after firing, within 1600 units, in sight within 3000, or when 6 or fewer remain
 			dist = distance( e.origin, p.origin );
-			if ( isdefined( e.a ) && isdefined( e.a.lastShootTime ) && gettime() - e.a.lastShootTime < 100 )
+			if ( ai.size <= 6 || dist < 1600 )
 				e.surv_mm_seen = gettime();
-			else if ( dist < 900 )
+			else if ( isdefined( e.a ) && isdefined( e.a.lastShootTime ) && gettime() - e.a.lastShootTime < 1500 )
 				e.surv_mm_seen = gettime();
-			else if ( dist < 2500 && ( i + tick ) % 3 == 0 && sighttracepassed( eye, e.origin + ( 0, 0, 48 ), false, e ) )
+			else if ( dist < 3000 && ( i + tick ) % 3 == 0 && sighttracepassed( eye, e.origin + ( 0, 0, 48 ), false, e ) )
 				e.surv_mm_seen = gettime();
 			if ( isdefined( e.surv_mm_seen ) && gettime() - e.surv_mm_seen < 3000 )
 			{
@@ -1176,13 +1257,6 @@ minimap_dots()
 		tick++;
 		if ( tick % 30 == 0 )
 			log_line( "minimap enemies " + shown + " of " + ai.size + " alive" );
-		if ( isdefined( level.surv_armories ) )
-			for ( i = 0; i < level.surv_armories.size; i++ )
-				s += minimap_world( "a" + i, level.surv_armories[ i ].origin ); // always, locked ones too (on the edge when far)
-		if ( isdefined( level.surv_heli_list ) )
-			for ( i = 0; i < level.surv_heli_list.size; i++ )
-				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
-					s += minimap_world( "h", level.surv_heli_list[ i ].origin );
 		logstring( s );
 	}
 }
@@ -1249,6 +1323,13 @@ hud_update()
 		level.hud[ "rank_icon" ] setshader( maps\_cod4mod_survival_tables::rank_icon( rank ), 24, 24 );
 	}
 	level.hud[ "xp_bar" ] setshader( "white", int( max( 1, 116 * xp_fraction() ) ), 4 );
+	if ( isdefined( p.surv_streak_name ) && p.surv_streak_name != "" )
+	{
+		level.hud[ "streak" ] settext( "[6] " + p.surv_streak_name );
+		level.hud[ "streak" ].alpha = 1;
+	}
+	else
+		level.hud[ "streak" ].alpha = 0;
 }
 
 // MW3: the money a kill pays, by the crosshair, adding up while kills come quickly
