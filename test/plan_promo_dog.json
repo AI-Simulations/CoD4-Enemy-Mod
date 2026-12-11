@@ -1,0 +1,123 @@
+{
+ "seconds": 48,
+ "args": [
+  "+set",
+  "r_mode",
+  "1280x720",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 46000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   20.5,
+   "test_shot"
+  ],
+  [
+   21.2,
+   "test_shot"
+  ],
+  [
+   22,
+   "test_shot"
+  ],
+  [
+   23,
+   "test_shot"
+  ],
+  [
+   24,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd xp 2000"
+  ],
+  [
+   24.2,
+   "test_shot"
+  ],
+  [
+   24.5,
+   "test_shot"
+  ],
+  [
+   25,
+   "test_shot"
+  ],
+  [
+   27,
+   "test_shot"
+  ],
+  [
+   30,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd revives 1"
+  ],
+  [
+   30.3,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 330"
+  ],
+  [
+   30.6,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd dog"
+  ],
+  [
+   32,
+   "test_shot"
+  ],
+  [
+   33,
+   "test_shot"
+  ],
+  [
+   34,
+   "test_shot"
+  ],
+  [
+   35,
+   "test_shot"
+  ],
+  [
+   36,
+   "test_shot"
+  ],
+  [
+   37,
+   "test_shot"
+  ],
+  [
+   38,
+   "test_shot"
+  ],
+  [
+   39,
+   "test_shot"
+  ],
+  [
+   40,
+   "test_shot"
+  ],
+  [
+   41,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd killall"
+  ],
+  [
+   43,
+   "test_shot"
+  ],
+  [
+   46,
+   "test_shot"
+  ]
+ ]
+}

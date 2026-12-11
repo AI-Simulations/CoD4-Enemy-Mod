@@ -31,19 +31,37 @@ NADES = ["projectile_m67fraggrenade", "projectile_m203grenade", "projectile_rpg7
 
 # weapon: (class, name)
 GUNS = {
-    "beretta": ("pistol", "M9"), "colt45": ("pistol", "M1911 .45"), "usp": ("pistol", "USP .45"), "usp_silencer": ("pistol", "USP .45 Silenced"),
+    "beretta": ("pistol", "M9"), "colt45": ("pistol", "M1911 .45"), "usp": ("pistol", "USP .45"),
     "deserteagle": ("pistol", "Desert Eagle"),
-    "mp5": ("smg", "MP5"), "mp5_silencer": ("smg", "MP5 Silenced"), "uzi": ("smg", "Mini-Uzi"), "uzi_sd": ("smg", "Mini-Uzi Silenced"),
+    "mp5": ("smg", "MP5"), "uzi": ("smg", "Mini-Uzi"),
     "skorpion": ("smg", "Skorpion"), "ak74u": ("smg", "AK-74u"), "p90": ("smg", "P90"),
     "winchester1200": ("shotgun", "W1200"), "m1014": ("shotgun", "M1014"),
-    "ak47": ("ar", "AK-47"), "ak47_grenadier": ("ar", "AK-47 Grenadier"), "g36c": ("ar", "G36C"), "g3": ("ar", "G3"), "m4_grunt": ("ar", "M4 Carbine"),
-    "m4_silencer": ("ar", "M4 Silenced"), "m4_grenadier": ("ar", "M4 Grenadier"), "m4m203_silencer_reflex": ("ar", "M4 M203 Red Dot"),
-    "m16_basic": ("ar", "M16A4"), "m16_grenadier": ("ar", "M16A4 Grenadier"),
+    "ak47": ("ar", "AK-47"), "g36c": ("ar", "G36C"), "g3": ("ar", "G3"), "m4_grunt": ("ar", "M4 Carbine"),
+    "m16_basic": ("ar", "M16A4"),
     "dragunov": ("sniper", "Dragunov"), "m40a3": ("sniper", "M40A3"), "remington700": ("sniper", "R700"), "barrett": ("sniper", "Barrett .50cal"),
-    "m14_scoped": ("sniper", "M14 Scoped"), "m14_scoped_woodland": ("sniper", "M14 Scoped"), "m14_scoped_silencer_woodland": ("sniper", "M14 Scoped Silenced"),
+    "m14_scoped": ("sniper", "M14 Scoped"), "m14_scoped_woodland": ("sniper", "M14 Scoped"),
     "saw": ("lmg", "M249 SAW"), "rpd": ("lmg", "RPD"), "m60e4": ("lmg", "M60E4"),
 }
 CLASS_ORDER = ["pistol", "smg", "shotgun", "ar", "sniper", "lmg"]
+CLASS_TITLE = {"pistol": "Pistols", "smg": "SMGs", "shotgun": "Shotguns", "ar": "Assault Rifles", "sniper": "Sniper Rifles", "lmg": "LMGs"}
+# MW3's weapon upgrades as CoD4's weapon variants (one attachment per gun, as CoD4 allows): the base gun's SP variant where the
+# SP zones have it, else CoD4 multiplayer's (common_mp.ff). Prices and ranks: MW3 survival_armories.csv (MW3 sells no silencer).
+ATTACHMENTS = [("reflex", "Red Dot Sight", 750, 6), ("silencer", "Silencer", 1000, 10), ("grip", "Grip", 1250, 18), ("gl", "Grenade Launcher", 1500, 27),
+               ("acog", "ACOG Scope", 1250, 29)]
+MP_STEM = {"beretta": "beretta", "colt45": "colt45", "usp": "usp", "mp5": "mp5", "uzi": "uzi", "skorpion": "skorpion", "ak74u": "ak74u", "p90": "p90",
+           "winchester1200": "winchester1200", "m1014": "m1014", "ak47": "ak47", "g36c": "g36c", "g3": "g3", "m4_grunt": "m4", "m16_basic": "m16",
+           "dragunov": "dragunov", "remington700": "remington700", "m40a3": "m40a3", "barrett": "barrett", "saw": "saw", "rpd": "rpd", "m60e4": "m60e4"}
+SP_VARIANT = {("usp", "silencer"): "usp_silencer", ("mp5", "silencer"): "mp5_silencer", ("uzi", "silencer"): "uzi_sd", ("p90", "silencer"): "p90_silencer",
+              ("m4_grunt", "silencer"): "m4_silencer", ("m4_grunt", "gl"): "m4_grenadier", ("ak47", "gl"): "ak47_grenadier", ("m16_basic", "gl"): "m16_grenadier",
+              ("g36c", "gl"): "g36c_grenadier"}
+
+
+def attachment_weapon(base, att, weapons):
+    """The weapon that is <base> with <att>, if this level has it."""
+    sp = SP_VARIANT.get((base, att))
+    if sp and sp in weapons: return sp
+    mp = "%s_%s_mp" % (MP_STEM.get(base, ""), att)
+    return mp if mp in weapons else None
 CLASS_PRICE = {"pistol": 250, "smg": 2000, "shotgun": 2000, "ar": 3000, "sniper": 2000, "lmg": 7000}   # MW3 survival_armories.csv
 CLASS_RANK = {"pistol": 0, "smg": 1, "shotgun": 2, "ar": 3, "sniper": 5, "lmg": 8}                   # first of the class; +3 each next one
 
@@ -118,7 +136,12 @@ def shop(m, weapons, ents):
         if w in weapons and not any(GUNS[w][1] == GUNS[o][1] for o in per[GUNS[w][0]]): per[GUNS[w][0]].append(w)
     for c in CLASS_ORDER:
         for i, w in enumerate(per[c]):
-            rows[0].append("weapon|%s|%s|%d|%d" % (w, GUNS[w][1], CLASS_PRICE[c], min(49, CLASS_RANK[c] + 3 * i)))
+            rows[0].append("weapon|%s|%s|%d|%d|%s" % (w, GUNS[w][1], CLASS_PRICE[c], min(49, CLASS_RANK[c] + 3 * i), CLASS_TITLE[c]))
+    for c in CLASS_ORDER:   # the upgrades: "attach|<variant>|<attachment>|cost|rank|<base>"
+        for w in per[c]:
+            for att, label, cost, rank in ATTACHMENTS:
+                v = attachment_weapon(w, att, weapons)
+                if v: rows[0].append("attach|%s|%s|%d|%d|%s" % (v, label, cost, rank, w))
     rows[1].append("ammo|ammo|Ammo refill|750|0")
     if "fraggrenade" in weapons: rows[1].append("grenade|fraggrenade|Frag grenades|750|0")
     if "flash_grenade" in weapons: rows[1].append("grenade|flash_grenade|Flashbangs|1000|0")

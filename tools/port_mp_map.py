@@ -321,9 +321,9 @@ ENEMIES = ["enemy_opforce_ar_ak47", "enemy_opforce_ar_g36c", "enemy_opforce_ar_g
            "enemy_opforce_smg_miniuzi", "enemy_opforce_lmg_rpd", "enemy_opforce_at_rpg7", "enemy_opforce_snpr_dragunov", "enemy_opforce_shtgn_winchester", "enemy_dog"]
 ALLIES = ["ally_sas_woodland_ar_m4grunt", "ally_sas_woodland_smg_mp5", "ally_sas_woodland_lmg_saw"]
 WEAPONS = ["beretta", "colt45", "usp", "usp_silencer", "deserteagle", "mp5", "mp5_silencer", "uzi", "skorpion", "ak74u", "p90",
-           "winchester1200", "m1014", "ak47", "ak47_grenadier", "g36c", "g3", "m4_grunt", "m4_silencer", "m4_grenadier", "m4m203_silencer_reflex",
+           "winchester1200", "m1014", "ak47", "ak47_grenadier", "g36c", "g3", "m4_grunt", "m4_silencer", "m4_grenadier",
            "m16_basic", "m16_grenadier", "dragunov", "remington700", "m14_scoped", "saw", "rpd", "m60e4",
-           "rpg", "rpg_player", "javelin", "c4", "claymore", "m203_m4", "m203", "gp25", "m203_m4_silencer_reflex", "dog_bite",
+           "rpg", "rpg_player", "javelin", "c4", "claymore", "m203_m4", "m203", "gp25", "dog_bite",
            "fraggrenade", "flash_grenade", "smoke_grenade_american"]
 COMMON_WEAPONS = ("fraggrenade", "flash_grenade", "smoke_grenade_american", "defaultweapon")
 HELI = ("vehicle_mi-28_flying", "mi28")
@@ -354,6 +354,9 @@ def find_raw(name):
     return None, None
 
 
+SP_EXTRA_ZONES = set()   # campaign zones survival_assets() takes weapons from besides SOURCE_ZONES
+
+
 def survival_assets():
     """Asset lines every survival level needs besides its map (rawfiles, models, anims, weapons, fx, sounds)."""
     have = {}
@@ -381,6 +384,25 @@ def survival_assets():
                 _, at = find_raw("xmodelalias/%s.gsc" % al)
                 for m in re.findall(r'"([^"]+)"', at or ""): add("xmodel", m, False)
     for w in WEAPONS: add("weapon", w, w not in COMMON_WEAPONS)
+    import survival
+    # the armory's upgrades: each gun's attachment variants (survival.ATTACHMENTS), SP's where the SP zones have them, else
+    # CoD4 multiplayer's (common_mp.ff, sounds from localized_common_mp.ff), with their grenade launchers (gl_<gun>_mp)
+    for t, n in listing("common_mp") + listing("localized_common_mp"):
+        if not n.startswith(","): have.setdefault((t, n), "common_mp" if (t, n) in set(listing("common_mp")) else "localized_common_mp")
+    names = set(WEAPONS)
+    for base in survival.MP_STEM:
+        if base not in names and not any(base == w for w in WEAPONS): continue
+        for att, _, _, _ in survival.ATTACHMENTS:
+            sp = survival.SP_VARIANT.get((base, att))
+            if sp and ("weapon", sp) in have and have[("weapon", sp)] != "common_mp": add("weapon", sp); continue
+            z = next((z for z in SP_ZONES if sp and ("weapon", sp) in set(listing(z))), None)
+            if z:   # an SP variant from another campaign level (g36c_grenadier: launchfacility_b), linked with that zone loaded
+                have[("weapon", sp)] = z; add("weapon", sp); SP_EXTRA_ZONES.add(z); continue
+            mp = "%s_%s_mp" % (survival.MP_STEM[base], att)
+            if ("weapon", mp) in have:
+                add("weapon", mp)
+                if att == "gl": add("weapon", "gl_%s_mp" % survival.MP_STEM[base], False); add("weapon", "gl_mp", False)
+    add("sound", "mp_level_up", False)   # the promotion's sound (CoD4 multiplayer's rank up)
     for t, n in list(out):
         if t == "weapon":
             for s in weapon_sounds(have[(t, n)], n): add("sound", s, False)
@@ -459,7 +481,7 @@ def link_zone(name, mp, ents_text, nodes, links, assets, extra_zones=(), info=No
     lines = [">game,IW3", ""] + ["%s,%s" % (t, bsp) for t in ("clipmap", "comworld", "gfxworld", "gameworldsp", "mapents")] + ["%s,%s" % a for a in assets]
     open(os.path.join(src, "zone_source", name + ".zone"), "w", newline="\n").write("\n".join(lines) + "\n")
     os.makedirs(OUT, exist_ok=True)
-    zones = [os.path.join(ZONE, z + ".ff") for z in [mp, "common_mp"] + SOURCE_ZONES + list(extra_zones)]
+    zones = [os.path.join(ZONE, z + ".ff") for z in [mp, "common_mp", "localized_common_mp"] + SOURCE_ZONES + list(extra_zones)]
     code, log = run([LINKER, "--no-color", "-b", src, "--asset-search-path", src, "--output-folder", OUT] + sum((["-l", z] for z in zones), []) + [name])
     if code or not os.path.exists(os.path.join(OUT, name + ".ff")):
         raise SystemExit("link %s failed:\n%s" % (name, "\n".join(l for l in log.splitlines() if "rror" in l or "issing" in l)[-3000:]))
@@ -873,6 +895,7 @@ def build(short, gsc_only=False):
     techsets = sorted({n for z in (mp, "common_mp") for a, n in listing(z) if a == "techniqueset" and not n.startswith(",") and (a, n) not in sp_full})
     assets = survival_assets() + dest + [("xmodel", m) for m in models] + [("techniqueset", n) for n in techsets] \
         + [("lightdef", n) for t, n in listing(mp) if t == "lightdef"]   # the map's lights are not pulled with its world
+    dest_zones += [z for z in sorted(SP_EXTRA_ZONES) if z not in SOURCE_ZONES + dest_zones]
     for a in [("xmodel", "com_laptop_2_open"), ("xmodel", "com_transistor_radio"), ("xmodel", "weapon_ak47"), ("xmodel", "weapon_m4grunt_sp"),
               ("xmodel", "weapon_claymore"), ("xmodel", "weapon_c4"), ("weapon", "hind_turret"), ("xmodel", "viewmodel_base_viewhands"), ("sound", "ui_pulse_text_type"), ("sound", "ui_pulse_text_delete"), ("fx", "fire/fire_smoke_trail_l")]:
         z = next((z for z in SOURCE_ZONES + dest_zones + SP_ZONES if a in set(listing(z))), None)

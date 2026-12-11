@@ -371,9 +371,9 @@ health_keep()
 	{
 		self.surv_last_health = self.health;
 		if ( self.surv_armor > 0 )
-			self.dogs_dont_instant_kill = true;
+			self.dogs_dont_instant_kill = true; // dogs bite like any hit: their scripted kill would skip last stand and leave its HUD
 		else
-			self.dogs_dont_instant_kill = undefined;
+			self.dogs_dont_instant_kill = true;
 		wait 0.05;
 	}
 }
@@ -582,6 +582,7 @@ last_stand()
 		elems[ i ].vertalign = "middle";
 		elems[ i ].y = 134;
 	}
+	self thread last_stand_hud_clear( elems ); // gone on revive, bleed-out or the end of the run, whatever downed the player
 	self.surv_getup = 0.5;
 	self.surv_getup_hit = gettime();
 	wait 2;
@@ -610,8 +611,7 @@ last_stand()
 		elems[ 2 ] setshader( "white", int( max( 1, 120 * f ) ), 6 );
 		elems[ 2 ].color = ( 1, 0.4 * f, 0.4 * f );
 	}
-	for ( i = 0; i < elems.size; i++ )
-		elems[ i ] destroy();
+	self notify( "surv_last_stand_over" );
 	if ( !revived )
 	{
 		log_line( "bled out" );
@@ -679,8 +679,9 @@ give_xp( amount, why )
 	rank = rank_of( p.surv_xp );
 	if ( rank > p.surv_rank )
 	{
+		p.surv_rank_before_promotion = p.surv_rank;
 		p.surv_rank = rank;
-		splash( "PROMOTED", maps\_cod4mod_survival_tables::rank_name( rank ) + "  (rank " + ( rank + 1 ) + ")", ( 1, 0.85, 0.3 ) );
+		promoted( p.surv_rank_before_promotion, rank );
 		save_progress();
 	}
 	hud_update();
@@ -751,7 +752,9 @@ wave_line( wave )
 intro_wait()
 {
 	// MW3: the first wave waits until the player is ready: he moves, or holds Use away from a crate. No time-out.
-	hint = big_elem( -152, 1.2, "Move, press F5 or hold [{+activate}] to start", ( 1, 1, 1 ) ); // above the splashes
+	if ( !isdefined( level.surv_intro_done ) ) // the start banner first (controls frozen meanwhile)
+		level waittill_notify_or_timeout( "surv_intro_done", 8 );
+	hint = big_elem( -186, 1.2, "Move, press F5 or hold [{+activate}] to start", ( 1, 1, 1 ) ); // above the splashes and a promotion's insignia
 	setdvar( "cod4mod_surv_ready", "0" );
 	wait 1;
 	start = level.player.origin;
@@ -771,6 +774,7 @@ intro_wait()
 	}
 	if ( getdvar( "cod4mod_surv_cmd" ) == "go" )
 		setdvar( "cod4mod_surv_cmd", "" );
+	log_line( "wave 1 start triggered at " + gettime() + " pos " + level.player.origin );
 	hint destroy();
 }
 
@@ -1184,45 +1188,17 @@ minimap_dots()
 // MW3 marks the last enemies of a wave: a red kill waypoint over each, seen through walls, when 3 or fewer are left
 last_enemies()
 {
+	// the distance under each shown armory icon (MW3): the d3d9.dll draws it every frame from the current view (no markers over
+	// the last enemies: the minimap's dots show them)
 	level endon( "surv_over" );
-	marks = [];
-	for ( i = 0; i < 3; i++ )
-	{
-		m = newhudelem();
-		m.alignx = "center";
-		m.aligny = "bottom";
-		m setshader( "surv_way_kill", 6, 6 );
-		m setwaypoint( true );
-		m.alpha = 0;
-		m.hidewheninmenu = true;
-		marks[ i ] = m;
-	}
 	for ( ;; )
 	{
 		wait 0.05;
-		ai = maps\_cod4mod_survival_ai::alive_enemies();
-		few = level.surv_left <= 3 && ai.size <= 3 && !level.surv_intermission;
-		// the distance under each shown 3D icon (MW3): the d3d9.dll draws it every frame from the current view
 		s = "mml";
 		for ( i = 0; isdefined( level.surv_armories ) && i < level.surv_armories.size; i++ )
 			if ( level.surv_armories[ i ].surv_way.alpha > 0 )
 				s += world_point( level.surv_armories[ i ].origin + ( 0, 0, 64 ) );
-		for ( i = 0; few && i < ai.size && i < 3; i++ )
-			s += world_point( ai[ i ].origin + ( 0, 0, 80 ) );
 		logstring( s );
-		for ( i = 0; i < 3; i++ )
-		{
-			if ( few && i < ai.size )
-			{
-				m = marks[ i ];
-				m.x = ai[ i ].origin[ 0 ];
-				m.y = ai[ i ].origin[ 1 ];
-				m.z = ai[ i ].origin[ 2 ] + 80;
-				m.alpha = 0.85;
-			}
-			else
-				marks[ i ].alpha = 0;
-		}
 	}
 }
 
@@ -1327,6 +1303,8 @@ splash_think()
 	{
 		if ( !level.surv_splash_queue.size )
 			level waittill( "surv_splash" );
+		if ( !isdefined( level.surv_intro_done ) ) // not over the start banner
+			level waittill_notify_or_timeout( "surv_intro_done", 8 );
 		s = level.surv_splash_queue[ 0 ];
 		rest = [];
 		for ( i = 1; i < level.surv_splash_queue.size; i++ )
@@ -1338,8 +1316,34 @@ splash_think()
 		t = big_elem( -118, 2, title, s.color ); // one centred text, the value with it
 		v = undefined;
 		l = undefined;
+		u = undefined;
+		icon = undefined;
 		if ( s.line != "" )
 			l = big_elem( -94, 1.2, s.line, ( 1, 1, 1 ) );
+		if ( isdefined( s.sound ) )
+			level.player playlocalsound( s.sound );
+		if ( isdefined( s.icon ) )
+		{
+			// the insignia drops in from twice its size above the title, the texts slide in from below
+			icon = hud_elem( "center", "middle", "center", 0, -156, "default", 1, ( 1, 1, 1 ) );
+			icon.sort = 25;
+			icon.alpha = 0;
+			icon setshader( s.icon, 96, 96 );
+			icon scaleovertime( 0.35, 48, 48 );
+			icon fadeovertime( 0.35 );
+			icon.alpha = 1;
+			t.y = -104;
+			t moveovertime( 0.3 );
+			t.y = -118;
+			if ( isdefined( s.unlock ) && s.unlock != "" )
+				u = big_elem( -76, 1.1, s.unlock, ( 0.6, 1, 0.75 ) );
+		}
+		if ( isdefined( u ) )
+		{
+			u.alpha = 0;
+			u fadeovertime( 0.5 );
+			u.alpha = 1;
+		}
 		// fade in and out (a typewriter's partial text sits off the middle: centred texts are placed by their whole width)
 		t.alpha = 0;
 		t fadeovertime( 0.25 );
@@ -1350,9 +1354,22 @@ splash_think()
 			l fadeovertime( 0.25 );
 			l.alpha = 1;
 		}
-		wait 2.8;
+		hold = 2.8;
+		if ( isdefined( icon ) )
+			hold = 3.6;
+		wait hold;
 		t fadeovertime( 0.4 );
 		t.alpha = 0;
+		if ( isdefined( icon ) )
+		{
+			icon fadeovertime( 0.4 );
+			icon.alpha = 0;
+		}
+		if ( isdefined( u ) )
+		{
+			u fadeovertime( 0.4 );
+			u.alpha = 0;
+		}
 		if ( isdefined( l ) )
 		{
 			l fadeovertime( 0.4 );
@@ -1364,6 +1381,10 @@ splash_think()
 			v destroy();
 		if ( isdefined( l ) )
 			l destroy();
+		if ( isdefined( u ) )
+			u destroy();
+		if ( isdefined( icon ) )
+			icon destroy();
 	}
 }
 
@@ -1371,6 +1392,9 @@ splash_think()
 intro()
 {
 	wait 0.05;
+	// no moving, firing or armory while the banner is up (Play Again and Restart load the level again: the same)
+	level.player freezecontrols( true );
+	log_line( "intro freeze at " + gettime() + " pos " + level.player.origin );
 	black = newhudelem();
 	black.horzalign = "fullscreen";
 	black.vertalign = "fullscreen";
@@ -1396,7 +1420,11 @@ intro()
 	level notify( "controls_active" );
 	wait 0.05;
 	flag_set( "introscreen_complete" );
-	wait 1.5;
+	wait 1.35; // the fade (1.5 s from its start) is over
+	level.player freezecontrols( false );
+	level.surv_intro_done = true;
+	level notify( "surv_intro_done" );
+	log_line( "intro unfreeze at " + gettime() + " pos " + level.player.origin );
 	black destroy();
 	title destroy();
 	line destroy();
@@ -1498,6 +1526,20 @@ test_commands()
 				logstring( "mmturn" );
 				log_line( "turn from " + a[ 1 ] + " at " + level.player.origin );
 				break;
+			case "health": // test: no armor and N health (a dog's takedown without waiting through the armor)
+				level.player.surv_armor = 0;
+				level.player set_health( int( a[ 1 ] ) );
+				level.player.surv_hurt_time = gettime(); // no regen right away
+				level.player.surv_last_health = level.player.health;
+				hud_update();
+				break;
+			case "dog": // test: a dog from the level's dog spawners 250 units in front of the player
+				f = anglestoforward( ( 0, level.player getplayerangles()[ 1 ], 0 ) );
+				d = maps\_cod4mod_survival_ai::spawn_guy( "dog", level.player.origin + vector_multiply( f, 250 ) );
+				if ( isdefined( d ) )
+					d thread maps\_cod4mod_survival_ai::setup_enemy( "dog" );
+				log_line( "test dog " + isdefined( d ) );
+				break;
 			case "face": // test: the view to the nearest enemy (its KILL marker in sight)
 				ai = maps\_cod4mod_survival_ai::alive_enemies();
 				if ( ai.size > 0 )
@@ -1595,4 +1637,63 @@ test_kill_but( n )
 		wait 0.2;
 	}
 	log_line( "killbut left " + level.surv_left );
+}
+
+last_stand_hud_clear( elems )
+{
+	self thread last_stand_over_on_end();
+	self waittill( "surv_last_stand_over" );
+	for ( i = 0; i < elems.size; i++ )
+		if ( isdefined( elems[ i ] ) )
+			elems[ i ] destroy();
+}
+
+// MW3 / CoD4 MP rank-up: the new insignia large, "PROMOTED" and the rank, a chime, and what the rank opens (a tier, armory items)
+promoted( old, rank )
+{
+	unlocks = [];
+	tiers = [];
+	tiers[ 7 ] = 2; // a tier opens at rank 1 / 7 / 14 / 24 (the main menu)
+	tiers[ 14 ] = 3;
+	tiers[ 24 ] = 4;
+	names = "";
+	for ( r = old + 1; r <= rank; r++ )
+	{
+		if ( isdefined( tiers[ r + 1 ] ) )
+			unlocks[ unlocks.size ] = "Tier " + tiers[ r + 1 ] + " maps unlocked";
+		for ( a = 0; isdefined( level.surv_items ) && a < level.surv_items.size; a++ )
+			for ( i = 0; i < level.surv_items[ a ].size; i++ )
+				if ( level.surv_items[ a ][ i ].rank == r && !issubstr( ", " + names + ", ", ", " + level.surv_items[ a ][ i ].name + ", " ) ) // an upgrade once, not per gun
+				{
+					if ( names != "" )
+						names += ", ";
+					names += level.surv_items[ a ][ i ].name;
+				}
+	}
+	if ( names != "" )
+		unlocks[ unlocks.size ] = "Unlocked: " + names;
+	line = "";
+	for ( i = 0; i < unlocks.size; i++ )
+	{
+		if ( line != "" )
+			line += "   ";
+		line += unlocks[ i ];
+	}
+	s = spawnstruct();
+	s.title = "PROMOTED";
+	s.line = maps\_cod4mod_survival_tables::rank_name( rank ) + "  (rank " + ( rank + 1 ) + ")";
+	s.unlock = line;
+	s.icon = maps\_cod4mod_survival_tables::rank_icon( rank );
+	s.color = ( 1, 0.85, 0.3 );
+	s.sound = "mp_level_up"; // CoD4 multiplayer's rank-up sound (tools/port_mp_map.py links it into each level)
+	level.surv_splash_queue[ level.surv_splash_queue.size ] = s;
+	level notify( "surv_splash" );
+	log_line( "promoted to rank " + ( rank + 1 ) + " unlocks: " + line );
+}
+
+last_stand_over_on_end()
+{
+	self endon( "surv_last_stand_over" );
+	level waittill( "surv_over" );
+	self notify( "surv_last_stand_over" );
 }

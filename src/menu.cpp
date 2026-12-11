@@ -512,7 +512,8 @@ void survivalEndMenu(int mode) {
 struct ArmoryRow { std::string name, cost, state, icon, desc; };
 struct Armory {
     std::deque<ui::Item> own;
-    std::vector<ui::Item*> list, rows, costs;
+    std::vector<ui::Item*> list, rows, costs, tabs;
+    std::string tabKey; // the tab names the items were built for
     std::deque<std::string> text;    // the strings the items point at
     std::deque<std::string> actions; // the rows' actions (kept while the items live)
     std::vector<ArmoryRow> data;
@@ -559,13 +560,26 @@ void survivalArmory(const char* s) {
         if (!*s || *s == '|') { f.push_back(cur); cur.clear(); if (!*s) break; }
         else cur += *s;
     }
-    f.resize(5);
+    f.resize(7); // a|cash|title|result|rows|tabs (name^name^...)|active tab
     const int count = (std::min)(atoi(f[4].c_str()), static_cast<int>(armory.data.size()));
-    const bool rebuild = static_cast<int>(armory.rows.size()) != count || !armory.title || armory.title->text != armory.text.front().c_str() || f[2] != armory.text.front();
-    const ui::Item* deco = m->items[0];   // the "Paused" caption: a decoration
-    const ui::Item* press = m->items[2];  // Resume Game: a button
+    std::vector<std::string> tabNames;
+    if (!f[5].empty()) {
+        std::string t;
+        for (const char* c = f[5].c_str(); ; ++c) {
+            if (!*c || *c == '^') { tabNames.push_back(t); t.clear(); if (!*c) break; }
+            else t += *c;
+        }
+    }
+    const int activeTab = atoi(f[6].c_str());
+    const bool rebuild = static_cast<int>(armory.rows.size()) != count || !armory.title || armory.title->text != armory.text.front().c_str() || f[2] != armory.text.front() ||
+                         f[5] != armory.tabKey;
+    static ui::Item decoT, pressT; // the "Paused" caption (a decoration) and Resume Game (a button), copied before the menu shows ours
+    if (m->items != armory.list.data() || armory.list.empty()) decoT = *m->items[0], pressT = *m->items[2];
+    const ui::Item* deco = &decoT;
+    const ui::Item* press = &pressT;
     if (rebuild) {
-        armory.own.clear(), armory.list.clear(), armory.rows.clear(), armory.costs.clear(), armory.text.clear(), armory.actions.clear();
+        armory.own.clear(), armory.list.clear(), armory.rows.clear(), armory.costs.clear(), armory.tabs.clear(), armory.text.clear(), armory.actions.clear();
+        armory.tabKey = f[5];
         keep(f[2]);
         ui::Item* back = armoryItem(deco, -310, 56, 620, 372, "", 0.3f, 8);
         back->window.style = 1;
@@ -574,8 +588,10 @@ void survivalArmory(const char* s) {
         armory.title->window.style = 1;
         armory.title->window.backColor[0] = armory.title->window.backColor[1] = armory.title->window.backColor[2] = 0.15f, armory.title->window.backColor[3] = 0.95f;
         armory.cash = armoryItem(deco, 110, 56, 200, 30, "", 0.38f, 10);
+        const float top = tabNames.empty() ? 94.0f : 118.0f;
+        const int perCol = tabNames.empty() ? 13 : 12;
         for (int r = 0; r < count; ++r) {
-            const float x = -302.0f + (r / 13) * 194, y = 94.0f + (r % 13) * 22;
+            const float x = -302.0f + (r / perCol) * 194, y = top + (r % perCol) * 22;
             ui::Item* row = armoryItem(press, x, y, 188, 20, "", 0.28f, 8);
             row->window.style = 1;
             row->window.backColor[0] = row->window.backColor[1] = row->window.backColor[2] = 0.2f, row->window.backColor[3] = 0.6f;
@@ -584,16 +600,26 @@ void survivalArmory(const char* s) {
             armory.rows.push_back(row);
             armory.costs.push_back(armoryItem(deco, x, y, 188, 20, "", 0.26f, 10));
         }
-        ui::Item* panel = armoryItem(deco, 92, 94, 212, 286, "", 0.3f, 8);
+        // MW3's weapon armory: a tab per weapon class and the upgrades of the gun in hand (after the rows: the keys start on the first row)
+        const float tabW = tabNames.empty() ? 0 : (std::min)(110.0f, 604.0f / tabNames.size());
+        for (size_t t = 0; t < tabNames.size(); ++t) {
+            ui::Item* tab = armoryItem(press, -302.0f + t * tabW, 92, tabW - 4, 20, keep(tabNames[t]), 0.25f, 9);
+            tab->window.style = 1;
+            armory.actions.push_back("\"play\" \"mouse_click\" ; \"execnow\" \"set cod4mod_surv_buy t" + std::to_string(t) + "\" ; ");
+            tab->action = armory.actions.back().c_str();
+            armory.tabs.push_back(tab);
+        }
+        ui::Item* panel = armoryItem(deco, 92, top, 212, 380 - top, "", 0.3f, 8);
         panel->window.style = 1;
         panel->window.backColor[0] = panel->window.backColor[1] = panel->window.backColor[2] = 0.12f, panel->window.backColor[3] = 0.8f;
-        armory.pic = armoryItem(deco, 102, 104, 192, 96, "", 0.3f, 8);
+        armory.pic = armoryItem(deco, 102, top + 10, 192, 96, "", 0.3f, 8);
         armory.pic->window.style = 3; // the item's picture
         armory.pic->window.background = nullptr;
+        armory.pic->window.rect.w = armory.pic->window.rectClient.w = 0; // nothing until a row is highlighted
         for (float& c : armory.pic->window.foreColor) c = 1;
-        armory.picName = armoryItem(deco, 92, 210, 212, 24, "", 0.36f, 9);
-        armory.picDesc = armoryItem(deco, 92, 236, 212, 20, "", 0.26f, 9);
-        armory.picCost = armoryItem(deco, 92, 262, 212, 24, "", 0.34f, 9);
+        armory.picName = armoryItem(deco, 92, top + 116, 212, 24, "", 0.36f, 9);
+        armory.picDesc = armoryItem(deco, 92, top + 142, 212, 20, "", 0.26f, 9);
+        armory.picCost = armoryItem(deco, 92, top + 168, 212, 24, "", 0.34f, 9);
         armory.info = armoryItem(deco, -310, 398, 400, 24, "", 0.3f, 8);
         ui::Item* backButton = armoryItem(press, 200, 396, 104, 26, "Back", 0.34f, 9);
         backButton->window.style = 1;
@@ -602,6 +628,12 @@ void survivalArmory(const char* s) {
         for (ui::Item* i : armory.list) i->parent = m;
         armory.shown = -2;
     }
+    for (size_t t = 0; t < armory.tabs.size(); ++t) { // the open tab amber, the others grey
+        float* b = armory.tabs[t]->window.backColor;
+        const bool on = static_cast<int>(t) == activeTab;
+        b[0] = on ? 0.75f : 0.22f, b[1] = on ? 0.6f : 0.22f, b[2] = on ? 0.2f : 0.22f, b[3] = 0.85f;
+    }
+    if (count == 0) armory.pic->window.background = nullptr, armory.pic->window.rect.w = armory.pic->window.rectClient.w = 0, armory.picName->text = armory.picDesc->text = armory.picCost->text = "";
     armory.cash->text = keep("$" + f[1]);
     armory.info->text = keep(f[3]);
     for (int r = 0; r < count; ++r) {
@@ -618,6 +650,7 @@ void survivalArmory(const char* s) {
     if (armory.text.size() > 4000) armory.text.erase(armory.text.begin() + 1, armory.text.begin() + 1000); // old texts nothing shows
     m->items = armory.list.data();
     m->itemCount = static_cast<int>(armory.list.size());
+    if (m->cursorItem >= m->itemCount) m->cursorItem = 0;
     m->onOpen = "\"focusfirst\" ; ";
     m->onClose = "\"execnow\" \"set cod4mod_surv_buy close\" ; ";
     m->onEsc = "\"close\" \"pausedmenu\" ; ";
@@ -686,7 +719,8 @@ void survivalFrame() {
 #endif
     const int n = worldCount;
     if (n < 0 || flat < 0.01f) return;
-    const char* range = *reinterpret_cast<const char* const*>(0x6F2D80); // compassMaxRange (dvar_t, value at +0xC)
+    static const char* range = nullptr; // compassMaxRange's dvar_t (value at +0xC), found once by name (Dvar_FindVar)
+    if (!range) range = reinterpret_cast<const char* (*)(const char*)>(0x587B00)("compassMaxRange");
     const float r = range && *reinterpret_cast<const float*>(range + 0xC) > 0 ? *reinterpret_cast<const float*>(range + 0xC) : 3500;
     const float fx = axis[0] / flat, fy = axis[1] / flat, scale = 51 / r;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
@@ -694,9 +728,25 @@ void survivalFrame() {
         const float dx = worldMarks[k].x - org[0], dy = worldMarks[k].y - org[1];
         float x = (dx * fy - dy * fx) * scale, y = -(dx * fx + dy * fy) * scale;
         const float edge = fmaxf(fabsf(x), fabsf(y));
-        if (edge > 47) x = x * 47 / edge, y = y * 47 / edge; // far ones stay on the edge
+        if (edge > 47) {
+            if (worldMarks[k].at < 24) continue; // enemy dots only inside the minimap's area
+            x = x * 47 / edge, y = y * 47 / edge; // armories and helicopters stay on the edge
+        }
         placeMarker(worldMarks[k].at, x, y);
     }
+#ifdef COD4MOD_TEST
+    static DWORD lastLog;
+    if (GetTickCount() - lastLog > 2000) {
+        lastLog = GetTickCount();
+        std::string s = "[test] minimap r " + std::to_string(r) + " marks " + std::to_string(n) + ":";
+        for (int k = 0; k < n; ++k) {
+            const ui::Window& w = compass->markers[worldMarks[k].at]->window;
+            s += " " + std::to_string(worldMarks[k].at) + "@" + std::to_string(static_cast<int>(w.rect.x)) + "," + std::to_string(static_cast<int>(w.rect.y)) +
+                 (w.background ? "" : "(no material)");
+        }
+        modLog(s + "\n");
+    }
+#endif
 }
 void survivalMarkers(const char* s) {
     if (!compass || compass->markers.size() != 30) return;

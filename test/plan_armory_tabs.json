@@ -1,0 +1,199 @@
+{
+ "seconds": 57.80000000000001,
+ "args": [
+  "+set",
+  "r_mode",
+  "640x480",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 600000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   27.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd cash 50000"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   29.5,
+   "+activate"
+  ],
+  [
+   30.3,
+   "-activate"
+  ],
+  [
+   31.2,
+   "test_shot"
+  ],
+  [
+   31.6,
+   "test_mouse 59 102 1"
+  ],
+  [
+   31.900000000000002,
+   "test_mouse 59 128"
+  ],
+  [
+   32.300000000000004,
+   "test_shot"
+  ],
+  [
+   32.7,
+   "test_mouse 145 102 1"
+  ],
+  [
+   33,
+   "test_mouse 145 128"
+  ],
+  [
+   33.400000000000006,
+   "test_shot"
+  ],
+  [
+   33.800000000000004,
+   "test_mouse 232 102 1"
+  ],
+  [
+   34.1,
+   "test_mouse 232 128"
+  ],
+  [
+   34.50000000000001,
+   "test_shot"
+  ],
+  [
+   34.900000000000006,
+   "test_mouse 318 102 1"
+  ],
+  [
+   35.2,
+   "test_mouse 318 128"
+  ],
+  [
+   35.60000000000001,
+   "test_shot"
+  ],
+  [
+   36.00000000000001,
+   "test_mouse 404 102 1"
+  ],
+  [
+   36.300000000000004,
+   "test_mouse 404 128"
+  ],
+  [
+   36.70000000000001,
+   "test_shot"
+  ],
+  [
+   37.10000000000001,
+   "test_mouse 490 102 1"
+  ],
+  [
+   37.400000000000006,
+   "test_mouse 490 128"
+  ],
+  [
+   37.80000000000001,
+   "test_shot"
+  ],
+  [
+   38.20000000000001,
+   "test_mouse 318 102 1"
+  ],
+  [
+   38.60000000000001,
+   "test_mouse 112 194 1"
+  ],
+  [
+   39.10000000000001,
+   "test_shot"
+  ],
+  [
+   39.50000000000001,
+   "test_mouse 577 102 1"
+  ],
+  [
+   39.900000000000006,
+   "test_mouse 112 194"
+  ],
+  [
+   40.300000000000004,
+   "test_shot"
+  ],
+  [
+   40.70000000000001,
+   "test_mouse 112 194 1"
+  ],
+  [
+   41.30000000000001,
+   "test_shot"
+  ],
+  [
+   41.70000000000001,
+   "test_mouse 112 128 1"
+  ],
+  [
+   42.30000000000001,
+   "test_shot"
+  ],
+  [
+   42.70000000000001,
+   "test_key 27 1"
+  ],
+  [
+   44.90000000000001,
+   "test_shot"
+  ],
+  [
+   45.30000000000001,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd xp 2000"
+  ],
+  [
+   46.80000000000001,
+   "test_shot"
+  ],
+  [
+   47.30000000000001,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd killbut 2"
+  ],
+  [
+   54.30000000000001,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd face"
+  ],
+  [
+   54.80000000000001,
+   "test_shot"
+  ],
+  [
+   55.30000000000001,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd turn"
+  ],
+  [
+   55.90000000000001,
+   "test_shot"
+  ]
+ ]
+}

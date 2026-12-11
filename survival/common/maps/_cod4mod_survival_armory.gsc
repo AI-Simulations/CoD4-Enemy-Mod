@@ -4,7 +4,8 @@
 // Survival armories (MW3): weapon, equipment and air support crates at the map's armory spots.
 // Walk up, hold Use to open the list; Fire / Aim move through it, Use buys, Melee or walking away closes it.
 // The items come from the map data (tools/survival.py): only the level's own weapons can be given.
-// Row: "kind|weapon|name|cost|rank".
+// Row: "kind|weapon|name|cost|rank", a weapon's class tab after it ("weapon|...|Pistols"), an upgrade's base gun after it
+// ("attach|m4_acog_mp|ACOG Scope|1250|29|m4_grunt": MW3's attachments are CoD4's weapon variants, one per gun).
 
 preload()
 {
@@ -35,7 +36,13 @@ preload()
 			it.name = c[ 2 ];
 			it.cost = int( c[ 3 ] );
 			it.rank = int( c[ 4 ] );
-			if ( it.kind == "weapon" || it.kind == "grenade" || it.kind == "claymore" || it.kind == "c4" )
+			if ( it.kind == "weapon" && c.size > 5 )
+				it.tab = c[ 5 ];
+			if ( it.kind == "attach" )
+				it.base = c[ 5 ];
+			if ( it.kind == "attach" )
+				precacheitem( it.weapon );
+			else if ( it.kind == "weapon" || it.kind == "grenade" || it.kind == "claymore" || it.kind == "c4" )
 			{
 				precacheitem( it.weapon ); // the MP-map levels load the whole armory; SP wants each weapon precached
 				it.icon = logstring( "icon " + it.weapon ); // the d3d9.dll answers with the weapon's HUD icon material
@@ -44,6 +51,10 @@ preload()
 				it.icon = "compass_objpoint_ammo";
 			else if ( it.kind == "airstrike" )
 				it.icon = "compass_objpoint_airstrike";
+			if ( it.kind == "attach" ) // an upgrade shows its gun's picture (the MP variants' HUD pictures are not in the level)
+				for ( j = 0; j < level.surv_items[ a ].size; j++ )
+					if ( level.surv_items[ a ][ j ].weapon == it.base && isdefined( level.surv_items[ a ][ j ].icon ) )
+						it.icon = level.surv_items[ a ][ j ].icon;
 			if ( isdefined( it.icon ) && it.icon != "" )
 				precacheshader( it.icon );
 			else
@@ -51,6 +62,61 @@ preload()
 			level.surv_items[ a ][ level.surv_items[ a ].size ] = it;
 		}
 	}
+	// the weapon armory's tabs: its weapon classes in table order, then the upgrades of the gun in hand
+	level.surv_tabs = [];
+	items = level.surv_items[ 0 ];
+	for ( i = 0; i < items.size; i++ )
+		if ( isdefined( items[ i ].tab ) && ( !level.surv_tabs.size || level.surv_tabs[ level.surv_tabs.size - 1 ] != items[ i ].tab ) )
+			level.surv_tabs[ level.surv_tabs.size ] = items[ i ].tab;
+	if ( level.surv_tabs.size )
+		level.surv_tabs[ level.surv_tabs.size ] = "Upgrades";
+}
+
+// the armory gun a weapon is (itself, or the base of an upgrade), or undefined
+weapon_base( weapon )
+{
+	items = level.surv_items[ 0 ];
+	for ( i = 0; i < items.size; i++ )
+	{
+		if ( items[ i ].kind == "weapon" && items[ i ].weapon == weapon )
+			return weapon;
+		if ( items[ i ].kind == "attach" && items[ i ].weapon == weapon )
+			return items[ i ].base;
+	}
+	return undefined;
+}
+
+// the version of an armory gun the player carries (the gun or one of its upgrades), or undefined
+owned_version( base )
+{
+	if ( self hasweapon( base ) )
+		return base;
+	items = level.surv_items[ 0 ];
+	for ( i = 0; i < items.size; i++ )
+		if ( items[ i ].kind == "attach" && items[ i ].base == base && self hasweapon( items[ i ].weapon ) )
+			return items[ i ].weapon;
+	return undefined;
+}
+
+// the rows a tab shows: a class's guns, or "Upgrades": the attachments of the gun in hand
+tab_items( items, tab )
+{
+	view = [];
+	name = level.surv_tabs[ tab ];
+	base = undefined;
+	if ( name == "Upgrades" && isdefined( self.surv_menu_weapon ) )
+		base = weapon_base( self.surv_menu_weapon );
+	for ( i = 0; i < items.size; i++ )
+	{
+		it = items[ i ];
+		if ( name == "Upgrades" )
+			ok = it.kind == "attach" && isdefined( base ) && it.base == base;
+		else
+			ok = isdefined( it.tab ) && it.tab == name;
+		if ( ok )
+			view[ view.size ] = it;
+	}
+	return view;
 }
 
 // MW3's armory stations from CoD4 multiplayer's headquarters radios: a case with a laptop and its clip brushes (the level
@@ -205,7 +271,7 @@ proximity()
 	for ( ;; )
 	{
 		wait 0.05;
-		if ( isdefined( self.surv_menu ) )
+		if ( isdefined( self.surv_menu ) || !isdefined( level.surv_intro_done ) ) // no armory under the start banner
 			continue;
 		c = undefined;
 		if ( !isdefined( self.surv_downed ) && !isdefined( self.surv_marking ) ) // no armory from the ground or while marking a strike
@@ -249,7 +315,7 @@ markers()
 		{
 			c = level.surv_armories[ a ];
 			alpha = 0.5;
-			if ( isdefined( self.surv_menu ) || distance( c.origin, self.origin ) < 110 )
+			if ( isdefined( self.surv_menu ) || distance( c.origin, self.origin ) < 110 || !isdefined( level.surv_intro_done ) ) // none over the start banner
 				alpha = 0;
 			else if ( c.surv_open )
 				alpha = 0.95;
@@ -272,7 +338,22 @@ open_menu( crate )
 	self disableweapons();
 	maps\_cod4mod_survival::log_line( "menu open " + a + " items " + items.size );
 	setdvar( "cod4mod_surv_buy", "" );
-	menu_send( a, items, "" );
+	all = items;
+	tab = -1;
+	if ( a == 0 && level.surv_tabs.size )
+	{
+		tab = 0; // the class of the gun in hand
+		base = undefined;
+		if ( isdefined( self.surv_menu_weapon ) )
+			base = weapon_base( self.surv_menu_weapon );
+		for ( i = 0; i < all.size && isdefined( base ); i++ )
+			if ( all[ i ].weapon == base && isdefined( all[ i ].tab ) )
+				for ( t = 0; t < level.surv_tabs.size; t++ )
+					if ( level.surv_tabs[ t ] == all[ i ].tab )
+						tab = t;
+		items = self tab_items( all, tab );
+	}
+	menu_send( a, items, "", tab );
 	self openmenu( "pausedmenu" );
 	for ( ;; )
 	{
@@ -291,9 +372,29 @@ open_menu( crate )
 		setdvar( "cod4mod_surv_buy", "" );
 		if ( buy == "close" )
 			break;
+		if ( getsubstr( buy, 0, 1 ) == "t" )
+		{
+			t = int( getsubstr( buy, 1 ) );
+			if ( tab >= 0 && t >= 0 && t < level.surv_tabs.size )
+			{
+				tab = t;
+				items = self tab_items( all, tab );
+				result = "";
+				if ( level.surv_tabs[ tab ] == "Upgrades" && !items.size )
+					result = "No upgrades for the weapon in hand";
+				maps\_cod4mod_survival::log_line( "armory tab " + level.surv_tabs[ tab ] + " rows " + items.size );
+				menu_send( a, items, result, tab );
+			}
+			continue;
+		}
 		row = int( buy );
 		if ( row >= 0 && row < items.size )
-			menu_send( a, items, buy( items[ row ] ) );
+		{
+			result = buy( items[ row ] );
+			if ( tab >= 0 )
+				items = self tab_items( all, tab ); // the gun in hand may have changed
+			menu_send( a, items, result, tab );
+		}
 	}
 	self closemenu();
 	logstring( "armclose" );
@@ -301,7 +402,7 @@ open_menu( crate )
 }
 
 // the rows and the header for the d3d9.dll's armory menu
-menu_send( a, items, result )
+menu_send( a, items, result, tab )
 {
 	rows = int( min( items.size, 26 ) );
 	for ( r = 0; r < rows; r++ )
@@ -312,7 +413,17 @@ menu_send( a, items, result )
 			icon = it.icon;
 		logstring( "armrow " + r + " " + it.name + "^" + it.cost + "^" + self item_state( it ) + "^" + icon + "^" + item_text( it ) );
 	}
-	logstring( "armory " + a + "|" + self.surv_cash + "|" + level.surv_armory_titles[ a ] + "|" + result + "|" + rows );
+	tabs = "";
+	if ( isdefined( tab ) && tab >= 0 )
+		for ( t = 0; t < level.surv_tabs.size; t++ )
+		{
+			if ( t )
+				tabs += "^";
+			tabs += level.surv_tabs[ t ];
+		}
+	else
+		tab = -1;
+	logstring( "armory " + a + "|" + self.surv_cash + "|" + level.surv_armory_titles[ a ] + "|" + result + "|" + rows + "|" + tabs + "|" + tab );
 }
 
 // one line about the item, as MW3's armory panel
@@ -322,6 +433,8 @@ item_text( it )
 	{
 		case "weapon":
 			return "Buy it, or buy its ammo when owned ($750)";
+		case "attach":
+			return "Mount it on the gun in hand (replaces its attachment)";
 		case "ammo":
 			return "Full ammo for every weapon you carry";
 		case "grenade":
@@ -347,8 +460,10 @@ item_state( it )
 {
 	if ( self.surv_rank < it.rank )
 		return "RANK " + ( it.rank + 1 );
-	if ( it.kind == "weapon" && self hasweapon( it.weapon ) )
+	if ( it.kind == "weapon" && isdefined( self owned_version( it.weapon ) ) )
 		return "AMMO";
+	if ( it.kind == "attach" && self hasweapon( it.weapon ) )
+		return "OWNED";
 	if ( it.kind == "armor" && self.surv_armor >= 250 )
 		return "FULL";
 	if ( it.kind == "revive" && self.surv_revives >= 1 )
@@ -386,10 +501,12 @@ buy( it )
 	if ( state != "" && state != "AMMO" )
 	{
 		maps\_cod4mod_survival::log_line( "buy " + it.weapon + " refused: " + state );
-		if ( state == "FULL" || state == "ACTIVE" )
+		if ( state == "FULL" || state == "ACTIVE" || state == "OWNED" )
 			return "Already " + tolower( state );
 		return "Requires rank " + ( it.rank + 1 );
 	}
+	if ( it.kind == "attach" && ( !isdefined( p.surv_menu_weapon ) || !isdefined( weapon_base( p.surv_menu_weapon ) ) || weapon_base( p.surv_menu_weapon ) != it.base || !p hasweapon( p.surv_menu_weapon ) ) )
+		return "Hold the gun to upgrade";
 	if ( p.surv_cash < cost )
 	{
 		maps\_cod4mod_survival::log_line( "buy " + it.weapon + " refused: cash " + p.surv_cash + " < " + cost );
@@ -403,11 +520,14 @@ buy( it )
 		case "weapon":
 			if ( state == "AMMO" )
 			{
-				p givemaxammo( it.weapon );
+				p givemaxammo( p owned_version( it.weapon ) );
 				return "Ammo refilled";
 			}
 			give_gun( it.weapon );
 			return "Bought " + it.name;
+		case "attach":
+			attach( it );
+			return it.name + " mounted";
 		case "ammo":
 			list = p getweaponslist();
 			for ( i = 0; i < list.size; i++ )
@@ -453,6 +573,22 @@ buy( it )
 			return "Friendly squad inbound";
 	}
 	return "";
+}
+
+// an upgrade: the gun in hand becomes its variant with the attachment, with the rounds it had (clip and reserve)
+attach( it )
+{
+	p = level.player;
+	old = p.surv_menu_weapon;
+	clip = p getweaponammoclip( old );
+	stock = p getweaponammostock( old );
+	p takeweapon( old );
+	p giveweapon( it.weapon );
+	p setweaponammostock( it.weapon, stock );
+	p setweaponammoclip( it.weapon, clip );
+	p.surv_switch_to = it.weapon;
+	p.surv_menu_weapon = it.weapon;
+	maps\_cod4mod_survival::log_line( "attach " + old + " -> " + it.weapon + " clip " + clip + "/" + p getweaponammoclip( it.weapon ) + " stock " + stock + "/" + p getweaponammostock( it.weapon ) );
 }
 
 give_gun( weapon )

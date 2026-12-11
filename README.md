@@ -43,22 +43,31 @@ The player has 400 health (4x MW3's base; damage counts 1:1, it regenerates as C
 Damage feedback runs on the real health (engine health 400), so CoD4's red overlay, breathing and hit arcs show near death; below
 30% health a pulsing low-health vignette adds to it. Armor breaking flashes the armor bar red with an "ARMOR BROKEN" note.
 3D icons (hud elements with setwaypoint, effect materials surv_way_* built into mod.ff, seen through walls) mark the armories
-(rifle, grenade, jet; grey while locked) and, when 3 or fewer enemies are left, each of them (MP's kill marker); no labels,
+(rifle, grenade, jet; grey while locked; no markers over the last enemies); no labels,
 only the distance ("42 m") under each, drawn by the DLL every frame from the current view (IW3 waypoints cannot carry text).
 XP and the 50 MW3 ranks are kept in `cod4mod_surv_xp` (config), the best wave per map in `cod4mod_surv_best_<map>`.
 Between waves 30 s, or hold Use away from a crate to start the next wave sooner.
-Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns: pistols, SMGs,
-shotguns, rifles, LMGs and sniper rifles, unlocked by rank), equipment (ammo, grenades, flashbangs, smoke, claymores, C4, RPG-7,
+Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns in MW3's tabs:
+Pistols, SMGs, Shotguns, Assault Rifles, Sniper Rifles, LMGs, base guns only, unlocked by rank, plus an Upgrades tab for the gun in
+hand: Red Dot Sight $750, Silencer $1000, Grip $1250, Grenade Launcher $1500, ACOG Scope $1250 as MW3's survival_armories.csv
+prices and ranks; each is CoD4's variant of that gun (SP's grenadier/silenced ones where a campaign zone has them, else CoD4
+multiplayer's *_reflex/_silencer/_grip/_gl/_acog_mp from common_mp), one per gun as in CoD4: buying one swaps the gun with its
+clip and reserve kept (up to the variant's maximum), the current one shows OWNED), equipment (ammo, grenades, flashbangs, smoke, claymores, C4, RPG-7,
 Javelin, armor, self-revive) and air support (airstrike, friendly SAS squad).
-Self-revive ($4000; tiers 1-3 start with one): a fatal hit puts the player in last stand, prone with his pistol;
-a kill or the filled bar gets him up with his weapons back, otherwise he bleeds out. The end summary counts only money and XP earned in play.
+Self-revive ($4000; tiers 1-3 start with one): a fatal hit (a dog's too: dogs bite for damage, never their scripted
+instant kill) puts the player in last stand, prone with his pistol; a kill or the filled bar gets him up with his weapons back,
+otherwise he bleeds out. Every last-stand HUD element goes on revive, bleed-out or the end of the run.
+The start banner freezes the controls until it has faded (also after Play Again); only then can moving start wave 1.
+A promotion shows MW3/MP's rank-up splash, queued with the other splashes: the new insignia scaling in, "PROMOTED", the rank
+name, what it unlocks (map tier, armory items) and CoD4 multiplayer's mp_level_up sound (linked from localized_common_mp). The end summary counts only money and XP earned in play.
 Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.
 Death shows a summary (performance: kills, headshots, accuracy, damage taken, time; rewards: money, XP, rank insignia and bar;
 best wave); it opens at once with "Play Again" and "Main Menu" buttons (the DLL puts them in the pause menu; mouse, arrows/Enter, Esc = Main Menu). In Survival the pause menu's Restart Level and Save and Quit are Restart Survival and Quit to Main
 Menu, and the Survival HUD hides while a menu is open.
 
 HUD (MW3's layout, CoD4's fonts): CoD4 multiplayer's rotating minimap top left (the DLL rebuilds the SP compass menu from MP's
-parts in Survival; red dots (dogs and helicopters too) for enemies that fired, are within 900 units or seen within 2500, kept 3 s, armory and helicopter icons, drawn as compass items), wave
+parts in Survival; red dots (dogs and helicopters too) for enemies that fired, are within 900 units or seen within 2500, kept 3 s,
+drawn only inside the map (armory and helicopter icons stay on its edge when far), drawn as compass items), wave
 and enemies top centre (one centred text each), armor bar, money, rank insignia and XP bar bottom left above CoD4's dpad slots
 (GL, claymore, C4 icons and counts reach x 64 up to 138 px from the bottom), game messages below the minimap, self-revive by the ammo, kill money "+N" by the
 crosshair, hit markers with their tick on every hit, wave start/end splashes and MW3's wave bonus list (time, wave, kills,
@@ -84,11 +93,11 @@ sprint and the sprint picks up again when the aim ends with the key still down (
 The armories are MW3-style stations: the map's own MP headquarters radio case with its clip brushes (the level keeps three sets,
 moved under each station and disconnectpaths'd, so the case is solid to the player and the AI keeps valid paths), a laptop
 on the equipment and air support cases, and what each sells on top (rifles, a claymore and C4, a radio). The buy list is a
-menu like MW3's (the DLL builds it in the pause menu): mouse hover highlights a row and fills the panel (picture, name,
-description, price), click or Enter buys, arrows move, Back or Esc closes. Each has a 3D icon and a minimap icon, spread
+menu like MW3's (the DLL builds it in the pause menu; the Weapon Armory with class tabs and Upgrades, clicked or reached with
+the arrows): mouse hover highlights a row and fills the panel (picture, name, description, price), click or Enter buys, arrows move, Back or Esc closes. Each has a 3D icon and a minimap icon, spread
 over the map as in MW3: the Weapon Armory a short run from the start, the other two on open ground in other areas, 700+
 units apart (`tools/port_mp_map.py --gsc all` regenerates only the level scripts). The minimap uses each MP map's own scale
-(its compassmaxrange, 1400-2200; the DLL resets it outside Survival).
+(its compassmaxrange, 1400-2200, read by the DLL through Dvar_FindVar; the DLL resets it outside Survival).
 The loading screen draws MP's 1024x1024 loadscreen picture as the 4:3 art it is (cropped to fill, linear filtering).
 Test command `set cod4mod_surv_cmd hurt N` / `move N` (test DLL) log health / ground speed traces.
 
@@ -106,7 +115,7 @@ How the multiplayer maps become single-player levels (`tools/port_mp_map.py`):
   three armories go near the start. MP-only entities (gametype objects, MP weapons) are removed; destructible cars get their
   SP model sets where an SP zone has them.
 - Soldiers, dogs, weapons, sounds, the Mi-28 and FX come from SP zones (village_assault, launchfacility_a, airplane, bog_b, ambush,
-  jeepride) and `common`/`common_mp` for MP techsets.
+  jeepride; launchfacility_b for the G36C grenadier) and `common`/`common_mp` for MP techsets and the attachment variants.
 
 Rebuild: clone OpenAssetTools v0.34.1 into `tools/oat-src` (not tracked), `git apply ../oat-src.patch` there (this project's IW3
 map-port additions in `src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp`), copy `tools/oat_build_linker.bat` to `tools/oat-src/build_linker.bat`
