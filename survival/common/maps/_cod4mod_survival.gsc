@@ -13,6 +13,9 @@ preload( cfg )
 	level.surv_over = false;
 	setdvar( "cod4mod_surv_cmd", "" );
 	precachemodel( cfg.crate );
+	models = strtok( "com_laptop_2_open com_transistor_radio weapon_ak47 weapon_m4grunt_sp weapon_claymore weapon_c4", " " ); // the armory stations
+	for ( i = 0; i < models.size; i++ )
+		precachemodel( models[ i ] );
 	precacheshader( "white" );
 	precacheshader( "black" );
 	precacheshader( "damage_feedback" );
@@ -21,7 +24,7 @@ preload( cfg )
 	precacheshader( "compass_objpoint_helicopter" );
 	precacheshader( "overlay_low_health" );
 	precacheshader( "specialty_pistoldeath" );
-	precachemenu( "pausedmenu" ); // the end screen's buttons (openmenu)
+	precachemenu( "pausedmenu" ); // the end screen's buttons and the armory menu (the d3d9.dll builds both in it; openmenu)
 	precacheshader( "surv_way_weapons" ); // the 3D icons (effect materials of mod.ff)
 	precacheshader( "surv_way_equipment" );
 	precacheshader( "surv_way_air" );
@@ -484,7 +487,7 @@ armor_broken()
 	level endon( "surv_over" );
 	log_line( "armor broken" );
 	label = level.hud[ "armor_label" ];
-	note = hud_elem( "left", "bottom", "left", 54, -112, "default", 1.4, ( 1, 0.3, 0.25 ) );
+	note = hud_elem( "left", "bottom", "left", 88, -214, "default", 1.4, ( 1, 0.3, 0.25 ) ); // over the armor bar
 	note settext( "ARMOR BROKEN" );
 	for ( i = 0; i < 6; i++ )
 	{
@@ -564,9 +567,9 @@ last_stand()
 	self givemaxammo( pistol );
 	self switchtoweapon( pistol );
 	log_line( "last stand, revives left " + self.surv_revives );
-	splash( "LAST STAND", "Kill an enemy to get back up!", ( 1, 0.3, 0.3 ) );
+	splash( "LAST STAND", "Pistol only: fight from the ground", ( 1, 0.3, 0.3 ) ); // the bar below says how to get up
 	elems = [];
-	elems[ 0 ] = big_elem( 70, 1.3, "Kill an enemy to get back up!", ( 1, 1, 1 ) );
+	elems[ 0 ] = big_elem( 118, 1.3, "Kill an enemy to get back up!", ( 1, 1, 1 ) ); // under CoD4's use prompt (70 to 100)
 	elems[ 1 ] = bar_elem( 260, 330, 120, 6, ( 0, 0, 0 ), 0.6 );
 	elems[ 1 ].horzalign = "center";
 	elems[ 1 ].x = -60;
@@ -576,7 +579,7 @@ last_stand()
 	for ( i = 1; i < 3; i++ )
 	{
 		elems[ i ].vertalign = "middle";
-		elems[ i ].y = 86;
+		elems[ i ].y = 134;
 	}
 	self.surv_getup = 0.5;
 	self.surv_getup_hit = gettime();
@@ -747,14 +750,15 @@ wave_line( wave )
 intro_wait()
 {
 	// MW3: the first wave waits until the player is ready: he moves, or holds Use away from a crate. No time-out.
-	hint = big_elem( -132, 1.2, "Move or hold USE to start", ( 1, 1, 1 ) );
+	hint = big_elem( -152, 1.2, "Move, press F5 or hold USE to start", ( 1, 1, 1 ) ); // above the splashes
+	setdvar( "cod4mod_surv_ready", "0" );
 	wait 1;
 	start = level.player.origin;
 	held = 0;
 	for ( ;; )
 	{
 		remove_mission_ai(); // nobody shoots before the first wave
-		if ( distancesquared( start, level.player.origin ) > 64 * 64 || getdvar( "cod4mod_surv_cmd" ) == "go" )
+		if ( distancesquared( start, level.player.origin ) > 64 * 64 || getdvar( "cod4mod_surv_cmd" ) == "go" || getdvarint( "cod4mod_surv_ready" ) )
 			break;
 		if ( level.player usebuttonpressed() && !isdefined( level.player.surv_near_armory ) && !isdefined( level.player.surv_menu ) )
 			held += 0.1;
@@ -834,28 +838,33 @@ intermission()
 	if ( getdvarint( "cod4mod_surv_fast" ) )
 		total = 8;
 	end = gettime() + total * 1000;
-	level.hud[ "timer_label" ].alpha = 1;
 	level.hud[ "timer" ].alpha = 1;
-	level.hud[ "timer" ] settimer( total );
 	level.hud[ "ready" ].alpha = 1;
+	setdvar( "cod4mod_surv_ready", "0" ); // the d3d9.dll sets it on F5 (MW3's ready-up key on PC)
 	held = 0;
+	shown = -1;
 	while ( gettime() < end )
 	{
+		secs = int( ( end - gettime() + 999 ) / 1000 );
+		if ( secs != shown )
+		{
+			shown = secs;
+			level.hud[ "timer" ] settext( "Next wave in " + secs );
+		}
 		if ( level.player usebuttonpressed() && !isdefined( level.player.surv_near_armory ) && !isdefined( level.player.surv_menu ) )
 			held += 0.05;
 		else
 			held = 0;
-		if ( ( held >= 1 || getdvar( "cod4mod_surv_cmd" ) == "ready" ) && end - gettime() > 5500 )
+		if ( ( held >= 1 || getdvar( "cod4mod_surv_cmd" ) == "ready" || getdvarint( "cod4mod_surv_ready" ) ) && end - gettime() > 5500 )
 		{
 			setdvar( "cod4mod_surv_cmd", "" );
+			setdvar( "cod4mod_surv_ready", "0" );
 			end = gettime() + 5000;
-			level.hud[ "timer" ] settimer( 5 );
 			level.hud[ "ready" ].alpha = 0;
 			log_line( "ready up" );
 		}
 		wait 0.05;
 	}
-	level.hud[ "timer_label" ].alpha = 0;
 	level.hud[ "timer" ].alpha = 0;
 	level.hud[ "ready" ].alpha = 0;
 }
@@ -901,15 +910,7 @@ game_over()
 	elems[ elems.size ] = back;
 	gold = ( 1, 0.82, 0.35 );
 	elems[ elems.size ] = big_elem( -170, 2, "SURVIVAL OVER", ( 1, 0.45, 0.35 ) );
-	l = big_elem( -138, 1.5, "Waves survived", ( 1, 1, 1 ) );
-	l.alignx = "right";
-	l.x = 30;
-	v = big_elem( -138, 1.5, "", gold );
-	v.alignx = "left";
-	v.x = 40;
-	v setvalue( waves );
-	elems[ elems.size ] = l;
-	elems[ elems.size ] = v;
+	elems[ elems.size ] = big_elem( -138, 1.5, "Waves survived: " + waves, gold );
 	note = "";
 	if ( waves > best )
 		note = "New best on " + level.surv.title + "!";
@@ -1037,32 +1038,29 @@ hud_init()
 {
 	level.hud = [];
 	gold = ( 1, 0.82, 0.35 );
-	level.hud[ "wave_label" ] = hud_elem( "center", "top", "right", -2, 16, "objective", 1.6, gold );
-	level.hud[ "wave_label" ] settext( "WAVE" );
-	level.hud[ "wave" ] = hud_elem( "center", "top", "left", 6, 16, "objective", 1.6, gold );
-	level.hud[ "left_label" ] = hud_elem( "center", "top", "right", -2, 36, "default", 1.5, ( 0.85, 0.85, 0.85 ) );
-	level.hud[ "left_label" ] settext( "Enemies" );
-	level.hud[ "left" ] = hud_elem( "center", "top", "left", 6, 36, "default", 1.5, ( 1, 0.55, 0.45 ) );
-	level.hud[ "timer_label" ] = hud_elem( "center", "top", "right", -2, 56, "default", 1.5, ( 1, 1, 1 ) );
-	level.hud[ "timer_label" ] settext( "Next wave in" );
-	level.hud[ "timer_label" ].alpha = 0;
-	level.hud[ "timer" ] = hud_elem( "center", "top", "left", 6, 56, "default", 1.5, gold );
+	// each line is one centred text ("WAVE 3", not a label and a number side by side, which sat off the middle)
+	level.hud[ "wave" ] = hud_elem( "center", "top", "center", 0, 16, "objective", 1.6, gold );
+	level.hud[ "left" ] = hud_elem( "center", "top", "center", 0, 36, "default", 1.5, ( 0.85, 0.85, 0.85 ) );
+	level.hud[ "timer" ] = hud_elem( "center", "top", "center", 0, 56, "default", 1.5, gold );
 	level.hud[ "timer" ].alpha = 0;
 	level.hud[ "ready" ] = hud_elem( "center", "top", "center", 0, 74, "default", 1.3, ( 0.8, 0.8, 0.8 ) );
-	level.hud[ "ready" ] settext( "Hold USE to start the next wave" );
+	level.hud[ "ready" ] settext( "Press F5 or hold USE to start the next wave" );
 	level.hud[ "ready" ].alpha = 0;
-	level.hud[ "armor_label" ] = hud_elem( "left", "bottom", "left", 10, -100, "default", 1.4, ( 0.6, 0.8, 1 ) );
+	// bottom left, clear of CoD4's own HUD there: the action slots (grenade launcher / shotgun attachment, C4, claymore,
+	// night vision; x 4-32, up to 138 from the bottom), the stance figure (x 90-170, the bottom 70) and the sprint meter
+	// above CoD4's dpad slots (left, bottom -138 to -8), whose GL and C4 icons and counts reach x 64
+	level.hud[ "armor_label" ] = hud_elem( "left", "bottom", "left", 44, -198, "default", 1.4, ( 0.6, 0.8, 1 ) );
 	level.hud[ "armor_label" ] settext( "Armor" );
-	level.hud[ "armor_back" ] = hud_bar( "left", "bottom", 54, -100, 108, 6, ( 0, 0, 0 ), 0.6 );
-	level.hud[ "armor_bar" ] = hud_bar( "left", "bottom", 54, -100, 108, 6, ( 0.5, 0.75, 1 ), 0.9 );
-	level.hud[ "cash_label" ] = hud_elem( "left", "bottom", "left", 10, -80, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "armor_back" ] = hud_bar( "left", "bottom", 88, -198, 108, 6, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "armor_bar" ] = hud_bar( "left", "bottom", 88, -198, 108, 6, ( 0.5, 0.75, 1 ), 0.9 );
+	level.hud[ "cash_label" ] = hud_elem( "left", "bottom", "left", 44, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
 	level.hud[ "cash_label" ] settext( "$" );
-	level.hud[ "cash" ] = hud_elem( "left", "bottom", "left", 24, -80, "objective", 1.5, ( 0.55, 1, 0.55 ) );
-	level.hud[ "rank_icon" ] = hud_elem( "left", "bottom", "left", 10, -55, "default", 1, ( 1, 1, 1 ) );
-	level.hud[ "rank" ] = hud_elem( "left", "bottom", "left", 40, -62, "default", 1.4, gold );
-	level.hud[ "xp_back" ] = hud_bar( "left", "bottom", 40, -48, 116, 4, ( 0, 0, 0 ), 0.6 );
-	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 40, -48, 1, 4, gold, 0.9 );
-	level.hud[ "revives" ] = hud_elem( "right", "bottom", "right", -12, -86, "default", 1.4, ( 1, 0.6, 0.6 ) );
+	level.hud[ "cash" ] = hud_elem( "left", "bottom", "left", 58, -178, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "rank_icon" ] = hud_elem( "left", "bottom", "left", 44, -155, "default", 1, ( 1, 1, 1 ) );
+	level.hud[ "rank" ] = hud_elem( "left", "bottom", "left", 74, -162, "default", 1.4, gold );
+	level.hud[ "xp_back" ] = hud_bar( "left", "bottom", 74, -149, 116, 4, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 74, -149, 1, 4, gold, 0.9 );
+	level.hud[ "revives" ] = hud_elem( "right", "bottom", "right", -12, -86, "default", 1.4, ( 0.6, 1, 0.75 ) ); // MW3's perk text green: nothing wrong
 	level.hud[ "revives" ] settext( "Self-revive ready" );
 	level.hud[ "revive_icon" ] = hud_elem( "right", "bottom", "right", -12, -106, "default", 1, ( 1, 1, 1 ) );
 	level.hud[ "revive_icon" ] setshader( "specialty_pistoldeath", 20, 20 ); // CoD4's Last Stand perk icon
@@ -1106,7 +1104,12 @@ hud_think()
 			level.hud[ "armor_label" ].alpha = alpha;
 			last = a;
 		}
-		level.hud[ "left" ] setvalue( int( max( level.surv_left, 0 ) ) );
+		left = int( max( level.surv_left, 0 ) );
+		if ( !isdefined( level.surv_hud_left ) || level.surv_hud_left != left )
+		{
+			level.surv_hud_left = left;
+			level.hud[ "left" ] settext( "Enemies " + left );
+		}
 		wait 0.25;
 	}
 }
@@ -1123,14 +1126,7 @@ minimap_dots()
 	{
 		wait 0.1;
 		p = level.player;
-		range = getdvarfloat( "compassMaxRange" );
-		if ( range <= 0 )
-			range = 3500;
-		scale = 51 / range; // the map part is 102 pixels wide, compassMaxRange from the middle to the edge
-		yaw = p getplayerangles()[ 1 ];
-		f = anglestoforward( ( 0, yaw, 0 ) );
-		r = anglestoright( ( 0, yaw, 0 ) );
-		s = "mm";
+		s = "mmw"; // world positions: the d3d9.dll places them on the minimap every frame from the current view
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
 		eye = p geteye();
 		shown = 0;
@@ -1148,7 +1144,7 @@ minimap_dots()
 				e.surv_mm_seen = gettime();
 			if ( isdefined( e.surv_mm_seen ) && gettime() - e.surv_mm_seen < 3000 )
 			{
-				s += minimap_place( "d", e.origin, p.origin, f, r, scale, true );
+				s += minimap_world( "d", e.origin );
 				shown++;
 			}
 		}
@@ -1157,17 +1153,16 @@ minimap_dots()
 			log_line( "minimap enemies " + shown + " of " + ai.size + " alive" );
 		if ( isdefined( level.surv_armories ) )
 			for ( i = 0; i < level.surv_armories.size; i++ )
-				s += minimap_place( "a" + i, level.surv_armories[ i ].origin, p.origin, f, r, scale, true ); // always, locked ones too (on the edge when far)
+				s += minimap_world( "a" + i, level.surv_armories[ i ].origin ); // always, locked ones too (on the edge when far)
 		if ( isdefined( level.surv_heli_list ) )
 			for ( i = 0; i < level.surv_heli_list.size; i++ )
 				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
-					s += minimap_place( "h", level.surv_heli_list[ i ].origin, p.origin, f, r, scale, true );
+					s += minimap_world( "h", level.surv_heli_list[ i ].origin );
 		logstring( s );
 	}
 }
 
-// one marker for the world point pos: " kind x y" in pixels from the map's middle; "" off the map, unless clamp keeps it on
-// the edge
+// one marker at the world point pos: " kind x y" (the DLL keeps far ones on the minimap's edge)
 // MW3 marks the last enemies of a wave: a red kill waypoint over each, seen through walls, when 3 or fewer are left
 last_enemies()
 {
@@ -1176,6 +1171,8 @@ last_enemies()
 	for ( i = 0; i < 3; i++ )
 	{
 		m = newhudelem();
+		m.alignx = "center";
+		m.aligny = "bottom";
 		m setshader( "surv_way_kill", 6, 6 );
 		m setwaypoint( true );
 		m.alpha = 0;
@@ -1187,14 +1184,23 @@ last_enemies()
 		wait 0.05;
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
 		few = level.surv_left <= 3 && ai.size <= 3 && !level.surv_intermission;
+		// the distance under each shown 3D icon (MW3): the d3d9.dll draws it every frame from the current view
+		s = "mml";
+		for ( i = 0; isdefined( level.surv_armories ) && i < level.surv_armories.size; i++ )
+			if ( level.surv_armories[ i ].surv_way.alpha > 0 )
+				s += world_point( level.surv_armories[ i ].origin + ( 0, 0, 64 ) );
+		for ( i = 0; few && i < ai.size && i < 3; i++ )
+			s += world_point( ai[ i ].origin + ( 0, 0, 80 ) );
+		logstring( s );
 		for ( i = 0; i < 3; i++ )
 		{
 			if ( few && i < ai.size )
 			{
-				marks[ i ].x = ai[ i ].origin[ 0 ];
-				marks[ i ].y = ai[ i ].origin[ 1 ];
-				marks[ i ].z = ai[ i ].origin[ 2 ] + 80;
-				marks[ i ].alpha = 0.85;
+				m = marks[ i ];
+				m.x = ai[ i ].origin[ 0 ];
+				m.y = ai[ i ].origin[ 1 ];
+				m.z = ai[ i ].origin[ 2 ] + 80;
+				m.alpha = 0.85;
 			}
 			else
 				marks[ i ].alpha = 0;
@@ -1202,20 +1208,14 @@ last_enemies()
 	}
 }
 
-minimap_place( kind, pos, eye, f, r, scale, clamp )
+world_point( pos )
 {
-	d = pos - eye;
-	x = vectordot( d, r ) * scale;
-	y = -1 * vectordot( d, f ) * scale;
-	edge = max( abs( x ), abs( y ) );
-	if ( edge > 47 )
-	{
-		if ( !clamp )
-			return "";
-		x = x * 47 / edge;
-		y = y * 47 / edge;
-	}
-	return " " + kind + " " + int( x ) + " " + int( y );
+	return " " + int( pos[ 0 ] ) + " " + int( pos[ 1 ] ) + " " + int( pos[ 2 ] );
+}
+
+minimap_world( kind, pos )
+{
+	return " " + kind + " " + int( pos[ 0 ] ) + " " + int( pos[ 1 ] );
 }
 
 xp_fraction()
@@ -1232,7 +1232,12 @@ xp_fraction()
 hud_update()
 {
 	p = level.player;
-	level.hud[ "wave" ] setvalue( int( max( level.surv_wave, 1 ) ) );
+	wave = int( max( level.surv_wave, 1 ) );
+	if ( !isdefined( level.surv_hud_wave ) || level.surv_hud_wave != wave )
+	{
+		level.surv_hud_wave = wave;
+		level.hud[ "wave" ] settext( "WAVE " + wave );
+	}
 	level.hud[ "cash" ] setvalue( p.surv_cash );
 	alpha = 0;
 	if ( p.surv_revives > 0 )
@@ -1309,25 +1314,33 @@ splash_think()
 		for ( i = 1; i < level.surv_splash_queue.size; i++ )
 			rest[ rest.size ] = level.surv_splash_queue[ i ];
 		level.surv_splash_queue = rest;
-		t = big_elem( -118, 2, s.title, s.color );
-		v = undefined;
+		title = s.title;
 		if ( isdefined( s.value ) )
-		{
-			t.alignx = "right";
-			t.x = -2;
-			v = big_elem( -118, 2, "", s.color );
-			v.alignx = "left";
-			v.x = 6;
-			v setvalue( s.value );
-			v setpulsefx( 40, 2600, 400 );
-		}
+			title += " " + s.value;
+		t = big_elem( -118, 2, title, s.color ); // one centred text, the value with it
+		v = undefined;
 		l = undefined;
 		if ( s.line != "" )
 			l = big_elem( -94, 1.2, s.line, ( 1, 1, 1 ) );
-		t setpulsefx( 40, 2600, 400 );
+		// fade in and out (a typewriter's partial text sits off the middle: centred texts are placed by their whole width)
+		t.alpha = 0;
+		t fadeovertime( 0.25 );
+		t.alpha = 1;
 		if ( isdefined( l ) )
-			l setpulsefx( 40, 2600, 400 );
-		wait 3.2;
+		{
+			l.alpha = 0;
+			l fadeovertime( 0.25 );
+			l.alpha = 1;
+		}
+		wait 2.8;
+		t fadeovertime( 0.4 );
+		t.alpha = 0;
+		if ( isdefined( l ) )
+		{
+			l fadeovertime( 0.4 );
+			l.alpha = 0;
+		}
+		wait 0.4;
 		t destroy();
 		if ( isdefined( v ) )
 			v destroy();
@@ -1461,6 +1474,60 @@ test_commands()
 				level.player dodamage( int( a[ 1 ] ), level.player.origin + ( 200, 0, 40 ) ); // the engine scales it by player_damageMultiplier
 				level.player thread health_trace();
 				break;
+			case "turn": // test: a 90 degree turn in one frame (the DLL logs when the minimap follows)
+				a = level.player getplayerangles();
+				level.player setplayerangles( ( a[ 0 ], a[ 1 ] + 90, 0 ) );
+				logstring( "mmturn" );
+				log_line( "turn from " + a[ 1 ] + " at " + level.player.origin );
+				break;
+			case "face": // test: the view to the nearest enemy (its KILL marker in sight)
+				ai = maps\_cod4mod_survival_ai::alive_enemies();
+				if ( ai.size > 0 )
+				{
+					e = getclosest( level.player.origin, ai );
+					level.player setplayerangles( vectortoangles( e.origin + ( 0, 0, 40 ) - level.player geteye() ) );
+				}
+				break;
+			case "killbut": // test: kill enemies until at most N are left in the wave (the KILL markers show)
+				level thread test_kill_but( int( a[ 1 ] ) );
+				break;
+			case "dropgun": // test: a weapon to pick up in front of the player (the game's swap prompt)
+				yaw = level.player getplayerangles()[ 1 ] + 180; // behind: in front is the station
+				gun = spawn( "weapon_" + a[ 1 ], level.player.origin + vector_multiply( anglestoforward( ( 0, yaw, 0 ) ), 40 ) + ( 0, 0, 4 ) );
+				level.player setplayerangles( ( 50, yaw, 0 ) );
+				break;
+			case "ctrace": // test: how far a player traced in from 8 sides gets to each station's middle (0: no collision)
+				for ( i = 0; i < level.surv_armories.size; i++ )
+				{
+					c = level.surv_armories[ i ].origin;
+					s = "station " + i + " stops at:";
+					for ( k = 0; k < 8; k++ )
+					{
+						dir = anglestoforward( ( 0, k * 45, 0 ) );
+						end = playerphysicstrace( c + vector_multiply( dir, 90 ) + ( 0, 0, 12 ), c + ( 0, 0, 12 ) );
+						s += " " + int( length( ( end[ 0 ] - c[ 0 ], end[ 1 ] - c[ 1 ], 0 ) ) );
+					}
+					log_line( s );
+				}
+				break;
+			case "cdist": // test: how close the player stands to each armory station (collision check)
+				s = "station distances:";
+				for ( i = 0; i < level.surv_armories.size; i++ )
+				{
+					d = level.player.origin - level.surv_armories[ i ].origin;
+					s += " " + int( length( ( d[ 0 ], d[ 1 ], 0 ) ) );
+				}
+				log_line( s );
+				break;
+			case "menutest": // test: does the script run while a menu is open?
+				level.player openmenu( "pausedmenu" );
+				for ( i = 0; i < 6; i++ )
+				{
+					log_line( "menu tick " + gettime() + " paused " + getdvar( "cl_paused" ) );
+					wait 0.5;
+				}
+				level.player closemenu();
+				break;
 			case "move":
 				level.player thread speed_trace( int( a[ 1 ] ) );
 				break;
@@ -1498,4 +1565,16 @@ test_commands()
 				break;
 		}
 	}
+}
+
+test_kill_but( n )
+{
+	for ( t = 0; t < 200 && level.surv_left > n; t++ )
+	{
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		if ( ai.size > 0 && level.surv_left > n )
+			ai[ 0 ] dodamage( ai[ 0 ].health + 100000, ai[ 0 ].origin );
+		wait 0.2;
+	}
+	log_line( "killbut left " + level.surv_left );
 }

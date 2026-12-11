@@ -1,0 +1,48 @@
+{
+ "seconds": 36,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   30,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd turn"
+  ],
+  [
+   31.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd turn"
+  ],
+  [
+   33,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd turn"
+  ],
+  [
+   34.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd turn"
+  ],
+  [
+   42.5,
+   "test_shot"
+  ]
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "seconds": 40,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd menutest"
+  ],
+  [
+   31,
+   "test_shot"
+  ],
+  [
+   36,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd cdist"
+  ]
+ ]
+}

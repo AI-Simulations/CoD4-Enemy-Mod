@@ -826,7 +826,11 @@ def build(short, gsc_only=False):
     near = [n for n in walk if 160 < math.dist(n, start) < 700 and abs(n[2] - start[2]) < 60]
     # MW3 spreads the armories over the map: the first a short run from the start, the others on open ground in other
     # areas, 700+ units from each other (as far apart as the map allows, up to 1600), all on the walkable part
-    def room(n): return sum(1 for o in walk if math.dist(o, n) < 160)
+    grid = {}
+    for o in walk: grid.setdefault((int(o[0] // 160), int(o[1] // 160)), []).append(o)
+    def room(n):   # walkable nodes within 160 units (open ground)
+        cx, cy = int(n[0] // 160), int(n[1] // 160)
+        return sum(1 for i in (-1, 0, 1) for j in (-1, 0, 1) for o in grid.get((cx + i, cy + j), ()) if math.dist(o, n) < 160)
     armories = [max(near, key=room)]
     open_ground = [n for n in walk if room(n) >= room(armories[0]) * 0.6]
     for _ in range(2):
@@ -851,12 +855,26 @@ def build(short, gsc_only=False):
         if e.get("targetname") == "animated_model": del e["targetname"]
     player = {"classname": "info_player_start", "origin": "%g %g %g" % (start[0], start[1], start[2] + 2),
               "angles": "0 %d 0" % round(math.degrees(math.atan2(cy - start[1], cx - start[0])))}
-    out = keep + [player] + spawners + [heli] + node_ents(nodes, info)
+    # the armories' stations: MP's headquarters radios (a case with a laptop, each with its clip brushes), three of them;
+    # the script moves the clips under its stations, so the cases are solid
+    hq = [e for e in ents if "hq" in e.get("script_gameobjectname", "").split()]
+    stations = []
+    for c in [e for e in hq if e.get("model", "").startswith("com_plasticcase")]:
+        clips = [e for e in hq if e.get("classname") == "script_brushmodel" and e.get("targetname") == c.get("targetname")]
+        laptop = next((e for e in hq if e.get("model") == "com_laptop_2_open" and e.get("target") == c.get("targetname")), None)
+        if clips and laptop: stations.append((c, clips, laptop))
+    stations = stations[:3]
+    station_clips = []
+    for i, (c, clips, laptop) in enumerate(stations):
+        for b in clips:   # spawnflags 1: DYNAMICPATH (disconnectpaths)
+            station_clips.append({"classname": "script_brushmodel", "spawnflags": "1", "model": b["model"], "origin": b["origin"], "targetname": "surv_station_clip", "script_noteworthy": str(i)})
+    out = keep + [player] + spawners + [heli] + station_clips + node_ents(nodes, info)
     sp_full = {(a, n) for z in ("common", "code_post_gfx") for a, n in listing(z) if not n.startswith(",")}
     techsets = sorted({n for z in (mp, "common_mp") for a, n in listing(z) if a == "techniqueset" and not n.startswith(",") and (a, n) not in sp_full})
     assets = survival_assets() + dest + [("xmodel", m) for m in models] + [("techniqueset", n) for n in techsets] \
         + [("lightdef", n) for t, n in listing(mp) if t == "lightdef"]   # the map's lights are not pulled with its world
-    for a in [("weapon", "hind_turret"), ("xmodel", "viewmodel_base_viewhands"), ("sound", "ui_pulse_text_type"), ("sound", "ui_pulse_text_delete"), ("fx", "fire/fire_smoke_trail_l")]:
+    for a in [("xmodel", "com_laptop_2_open"), ("xmodel", "com_transistor_radio"), ("xmodel", "weapon_ak47"), ("xmodel", "weapon_m4grunt_sp"),
+              ("xmodel", "weapon_claymore"), ("xmodel", "weapon_c4"), ("weapon", "hind_turret"), ("xmodel", "viewmodel_base_viewhands"), ("sound", "ui_pulse_text_type"), ("sound", "ui_pulse_text_delete"), ("fx", "fire/fire_smoke_trail_l")]:
         z = next((z for z in SOURCE_ZONES + dest_zones + SP_ZONES if a in set(listing(z))), None)
         if z is None: print("  missing " + " ".join(a)); continue
         assets.append(a)
@@ -874,6 +892,13 @@ def build(short, gsc_only=False):
     cfg += ["cfg.armories = [];", "cfg.armory_yaw = [];"]
     for i, a in enumerate(armories):
         cfg += ["cfg.armories[ %d ] = %s;" % (i, gv(a)), "cfg.armory_yaw[ %d ] = %d;" % (i, round(math.degrees(math.atan2(start[1] - a[1], start[0] - a[0]))))]
+    def yaw(e): return float(e.get("angles", "0 0 0").split()[1])
+    cfg += ["cfg.station_base = [];", "cfg.station_yaw = [];", "cfg.station_laptop = [];", "cfg.station_laptop_angles = [];"]
+    for i, (c, clips, laptop) in enumerate(stations):
+        o, l = vec(c["origin"]), vec(laptop["origin"])
+        cfg += ["cfg.station_base[ %d ] = %s;" % (i, gv(o)), "cfg.station_yaw[ %d ] = %g;" % (i, round(yaw(c), 2) + 0),
+                "cfg.station_laptop[ %d ] = %s;" % (i, gv(tuple(l[k] - o[k] for k in range(3)))),
+                "cfg.station_laptop_angles[ %d ] = ( %s );" % (i, ", ".join("%g" % (round(float(v), 2) + 0) for v in laptop.get("angles", "0 0 0").split()))]   # GSC reads no 1e-6
     cfg += ["cfg.shop = [];"]
     for r, row in enumerate(rows):
         cfg += ["cfg.shop[ %d ] = [];" % r] + ['cfg.shop[ %d ][ %d ] = "%s";' % (r, i, s) for i, s in enumerate(row)]

@@ -1,6 +1,7 @@
 // Test build only: runs commands from <dir>\cmd.txt, logs console text to <dir>\log.txt, takes screenshots.
 #ifdef COD4MOD_TEST
 #include <windows.h>
+#include <cmath>
 #include <cstdio>
 #include <share.h>
 #include <string>
@@ -103,6 +104,15 @@ static DWORD WINAPI worker(void*) {
             const float* ui = reinterpret_cast<const float*>(0x1290F50 + 0x10); // the menus' cursor (UiContext, before the menu list at +0x30)
             modLog("[test] mouse " + std::to_string(int(x)) + "," + std::to_string(int(y)) + " menu cursor " + std::to_string(int(ui[0])) + "," + std::to_string(int(ui[1])) + "\n");
             if (click) { PostMessageA(gameWindow, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(at.x, at.y)); Sleep(60); PostMessageA(gameWindow, WM_LBUTTONUP, 0, MAKELPARAM(at.x, at.y)); }
+        }
+        else if (!strncmp(text, "test_scan", 9)) { // test_scan x y: where the game keeps a position (two floats in a row, within 2 units)
+            float x = 0, y = 0; sscanf_s(text + 9, "%f %f", &x, &y); std::string s = "[test] scan";
+            for (DWORD a = 0x6C0000; a < 0x1400000; a += 4) {
+                if (IsBadReadPtr(reinterpret_cast<void*>(a), 8)) { a = (a | 0xFFF); continue; }
+                const float* f = reinterpret_cast<const float*>(a);
+                if (fabsf(f[0] - x) < 2 && fabsf(f[1] - y) < 2) { char b[64]; sprintf_s(b, " %08lx(%.1f)", a, f[2]); s += b; }
+            }
+            modLog(s + "\n");
         }
         else if (!strncmp(text, "test_key", 8)) { int vk = 0, scan = 0; sscanf_s(text + 8, "%d %d", &vk, &scan); PostMessageA(gameWindow, WM_KEYDOWN, vk, 1 | scan << 16); Sleep(60); PostMessageA(gameWindow, WM_KEYUP, vk, 1 | scan << 16 | 3 << 30); }
         else addText(text);

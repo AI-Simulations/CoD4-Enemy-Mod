@@ -16,7 +16,6 @@ preload()
 	precachemodel( cfg.grenade_model );
 	precachestring( &"SCRIPT_PLUS" );
 	level.surv_armory_names = strtok( "Weapon Armory,Equipment Armory,Air Support Armory", "," );
-	level.surv_armory_marks = strtok( "WEAPONS,EQUIPMENT,AIR SUPPORT", "," );
 	level.surv_armory_titles = strtok( "WEAPON ARMORY,EQUIPMENT ARMORY,AIR SUPPORT ARMORY", "," );
 	level.surv_armory_colors = [];
 	level.surv_armory_colors[ 0 ] = ( 1, 0.85, 0.3 );
@@ -54,6 +53,64 @@ preload()
 	}
 }
 
+// MW3's armory stations from CoD4 multiplayer's headquarters radios: a case with a laptop and its clip brushes (the level
+// keeps three sets, "surv_station_clip"), moved here so the case is solid to the player and the AI (disconnectpaths), with
+// what the station sells on it: rifles, a claymore and C4, a radio for air support
+station( a, pos )
+{
+	cfg = level.surv;
+	yaw = 0;
+	if ( isdefined( cfg.station_yaw ) && isdefined( cfg.station_yaw[ a ] ) )
+		yaw = cfg.station_yaw[ a ];
+	else
+		yaw = cfg.armory_yaw[ a ];
+	crate = spawn( "script_model", pos );
+	crate setmodel( cfg.crate );
+	crate.angles = ( 0, yaw, 0 );
+	crate.surv_props = [];
+	if ( isdefined( cfg.station_base ) && isdefined( cfg.station_base[ a ] ) )
+	{
+		clips = getentarray( "surv_station_clip", "targetname" );
+		for ( i = 0; i < clips.size; i++ )
+			if ( clips[ i ].script_noteworthy == "" + a )
+			{
+				clips[ i ].origin = pos + ( clips[ i ].origin - cfg.station_base[ a ] );
+				clips[ i ] disconnectpaths();
+			}
+		if ( a != 0 )
+			crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "com_laptop_2_open", cfg.station_laptop[ a ], cfg.station_laptop_angles[ a ], true );
+	}
+	top = 30;
+	if ( a == 0 )
+	{
+		crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "weapon_ak47", ( -2, -8, top + 1 ), ( 0, yaw + 90, 90 ), false );
+		crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "weapon_m4grunt_sp", ( 2, 8, top + 1 ), ( 0, yaw + 95, 90 ), false );
+	}
+	else if ( a == 1 )
+	{
+		crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "weapon_claymore", ( 0, -14, top ), ( 0, yaw, 0 ), false );
+		crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "weapon_c4", ( 6, 14, top ), ( 0, yaw + 30, 0 ), false );
+	}
+	else
+		crate.surv_props[ crate.surv_props.size ] = station_prop( crate, "com_transistor_radio", ( 0, 14, top ), ( 0, yaw + 180, 0 ), false );
+	return crate;
+}
+
+// a model on the station: offset in the case's own axes (or, for the laptop, in the world's as the MP map placed it)
+station_prop( crate, model, offset, angles, world )
+{
+	if ( !world )
+	{
+		f = anglestoforward( crate.angles );
+		r = anglestoright( crate.angles );
+		offset = vector_multiply( f, offset[ 0 ] ) - vector_multiply( r, offset[ 1 ] ) + ( 0, 0, offset[ 2 ] );
+	}
+	m = spawn( "script_model", crate.origin + offset );
+	m setmodel( model );
+	m.angles = angles;
+	return m;
+}
+
 init()
 {
 	level.surv_armories = [];
@@ -63,18 +120,12 @@ init()
 		trace = bullettrace( pos + ( 0, 0, 40 ), pos - ( 0, 0, 120 ), false, undefined );
 		if ( trace[ "fraction" ] < 1 )
 			pos = trace[ "position" ];
-		crate = spawn( "script_model", pos );
-		crate setmodel( level.surv.crate );
-		crate.angles = ( 0, level.surv.armory_yaw[ a ], 0 );
+		crate = station( a, pos );
 		crate.surv_index = a;
 		crate.surv_open = false;
-		icon = maps\_cod4mod_survival::big_elem( 0, 1, level.surv_armory_marks[ a ], ( 0.6, 0.6, 0.6 ) );
-		icon.font = "default";
-		icon.alpha = 0;
-		icon.sort = 2;
-		icon.hidewheninmenu = true;
-		crate.surv_icon = icon;
-		// MW3's 3D icon over the crate, seen through walls: a rifle, a grenade, a jet (white silhouettes; grey while locked)
+		// MW3's 3D icon over the crate, seen through walls: a rifle, a grenade, a jet (white silhouettes; grey while locked),
+		// with the distance under it: a world waypoint the engine places every frame from the current view; the d3d9.dll
+		// draws the distance (maps\_cod4mod_survival::world_labels names the points)
 		way = newhudelem();
 		way.x = crate.origin[ 0 ];
 		way.y = crate.origin[ 1 ];
@@ -91,7 +142,7 @@ init()
 		crate.surv_way = way;
 		level.surv_armories[ a ] = crate;
 	}
-	level.surv_hint = maps\_cod4mod_survival::big_elem( 110, 1.2, "", ( 1, 1, 1 ) );
+	level.surv_hint = maps\_cod4mod_survival::big_elem( 135, 1.2, "", ( 1, 1, 1 ) ); // under CoD4's use-hint icon and text
 	level.surv_hint.alpha = 0;
 	level.surv_hint_text = "";
 	level.player thread proximity();
@@ -114,7 +165,6 @@ unlock_armory( a )
 	if ( crate.surv_open )
 		return;
 	crate.surv_open = true;
-	crate.surv_icon.color = level.surv_armory_colors[ a ];
 	crate.surv_way.color = ( 1, 1, 1 );
 	// MW3 shows the open armories on the minimap: maps\_cod4mod_survival::minimap_dots draws them
 	maps\_cod4mod_survival::splash( level.surv_armory_titles[ a ] + " UNLOCKED", "", level.surv_armory_colors[ a ] );
@@ -157,7 +207,9 @@ proximity()
 		wait 0.05;
 		if ( isdefined( self.surv_menu ) )
 			continue;
-		c = self near_armory();
+		c = undefined;
+		if ( !isdefined( self.surv_downed ) ) // no armory from the ground
+			c = self near_armory();
 		if ( !isdefined( c ) )
 		{
 			self.surv_near_armory = undefined;
@@ -186,51 +238,22 @@ proximity()
 	}
 }
 
-// MW3 shows the armories on screen: a label over each crate (world waypoints need materials the levels do not have)
+// The 3D icons: hidden near the crate or in a menu
 markers()
 {
 	level endon( "surv_over" );
 	for ( ;; )
 	{
 		wait 0.05;
-		fov = getdvarfloat( "cg_fov" );
-		if ( fov < 10 )
-			fov = 65;
-		scale = 320 * cos( fov / 2 ) / sin( fov / 2 );
-		eye = self geteye();
-		angles = self getplayerangles();
-		f = anglestoforward( angles );
-		r = anglestoright( angles );
-		u = anglestoup( angles );
 		for ( a = 0; a < level.surv_armories.size; a++ )
 		{
 			c = level.surv_armories[ a ];
-			e = c.surv_icon;
-			d = c.origin + ( 0, 0, 44 ) - eye;
-			z = vectordot( d, f );
-			w = c.surv_way;
-			dist = distance( c.origin, self.origin );
-			if ( isdefined( self.surv_menu ) || dist < 110 )
-				w.alpha = 0;
+			alpha = 0.5;
+			if ( isdefined( self.surv_menu ) || distance( c.origin, self.origin ) < 110 )
+				alpha = 0;
 			else if ( c.surv_open )
-				w.alpha = 0.95;
-			else
-				w.alpha = 0.5;
-			if ( isdefined( self.surv_menu ) || z < 32 || dist < 110 )
-			{
-				e.alpha = 0;
-				continue;
-			}
-			e.x = vectordot( d, r ) / z * scale;
-			e.y = 0 - vectordot( d, u ) / z * scale;
-			if ( e.x < -420 || e.x > 420 || e.y < -230 || e.y > 230 )
-			{
-				e.alpha = 0;
-				continue;
-			}
-			e.alpha = 0.45;
-			if ( c.surv_open )
-				e.alpha = 0.9;
+				alpha = 0.95;
+			c.surv_way.alpha = alpha;
 		}
 	}
 }
@@ -240,136 +263,85 @@ markers()
 // ---------------------------------------------------------------------------------
 open_menu( crate )
 {
+	// MW3's armory: a menu with the mouse cursor (the d3d9.dll builds it in the pause menu from the rows below): click or
+	// Enter buys, the highlighted row shows its picture, name, description and price; Back or Esc closes it
 	a = crate.surv_index;
 	items = level.surv_items[ a ];
 	self.surv_menu = a;
 	self.surv_menu_weapon = self getcurrentweapon();
 	self disableweapons();
 	maps\_cod4mod_survival::log_line( "menu open " + a + " items " + items.size );
-	m = [];
-	rows = int( min( items.size, 10 ) );
-	h = 40 + rows * 16 + 30;
-	top = 240 - h / 2;
-	m[ "back" ] = maps\_cod4mod_survival::bar_elem( 180, 240, 280, h, ( 0, 0, 0 ), 0.75 );
-	m[ "back" ].horzalign = "fullscreen";
-	m[ "back" ].vertalign = "fullscreen";
-	m[ "head" ] = maps\_cod4mod_survival::bar_elem( 180, top + 12, 280, 22, level.surv_armory_colors[ a ] * 0.35, 0.9 );
-	m[ "head" ].horzalign = "fullscreen";
-	m[ "head" ].vertalign = "fullscreen";
-	m[ "title" ] = menu_text( 190, top + 12, 1.4, level.surv_armory_titles[ a ], level.surv_armory_colors[ a ] );
-	m[ "dollar" ] = menu_text( 385, top + 12, 1.4, "$", ( 0.55, 1, 0.55 ) );
-	m[ "cash" ] = menu_text( 395, top + 12, 1.4, "", ( 0.55, 1, 0.55 ) );
-	m[ "sel" ] = maps\_cod4mod_survival::bar_elem( 182, 0, 276, 15, ( 1, 1, 1 ), 0.18 );
-	m[ "sel" ].horzalign = "fullscreen";
-	m[ "sel" ].vertalign = "fullscreen";
-	for ( r = 0; r < rows; r++ )
-	{
-		m[ "name" + r ] = menu_text( 190, top + 36 + r * 16, 1.2, "", ( 1, 1, 1 ) );
-		m[ "cost" + r ] = menu_text( 380, top + 36 + r * 16, 1.2, "", ( 0.55, 1, 0.55 ) );
-		m[ "cost" + r ].alignx = "right";
-		m[ "state" + r ] = menu_text( 450, top + 36 + r * 16, 1.0, "", ( 1, 0.6, 0.5 ) );
-		m[ "state" + r ].alignx = "right";
-	}
-	// the highlighted item's picture beside the list (MW3's armory shows the weapon), where the level has an icon for it
-	m[ "pic_back" ] = maps\_cod4mod_survival::bar_elem( 464, 240, 140, 92, ( 0, 0, 0 ), 0.75 ); // y is the middle
-	m[ "pic_back" ].horzalign = "fullscreen";
-	m[ "pic_back" ].vertalign = "fullscreen";
-	m[ "pic" ] = maps\_cod4mod_survival::bar_elem( 470, 232, 128, 64, ( 1, 1, 1 ), 0 );
-	m[ "pic" ].horzalign = "fullscreen";
-	m[ "pic" ].vertalign = "fullscreen";
-	m[ "pic" ].sort = 6;
-	m[ "pic_name" ] = menu_text( 534, 276, 1.1, "", ( 1, 1, 1 ) );
-	m[ "pic_name" ].alignx = "center";
-	m[ "info" ] = menu_text( 320, top + h - 26, 1.1, "", ( 1, 0.85, 0.3 ) );
-	m[ "info" ].alignx = "center";
-	m[ "keys" ] = menu_text( 320, top + h - 12, 1.0, "FIRE next    AIM previous    USE buy    MELEE close", ( 0.8, 0.8, 0.8 ) );
-	m[ "keys" ].alignx = "center";
-	self.surv_menu_elems = m;
-	self.surv_menu_rows = rows;
-	self.surv_menu_top = top;
-	sel = 0;
-	if ( isdefined( self.surv_last_sel ) && isdefined( self.surv_last_sel[ a ] ) && self.surv_last_sel[ a ] < items.size )
-		sel = self.surv_last_sel[ a ];
-	menu_draw( items, sel );
-
-	last_fire = true;
-	last_ads = true;
-	last_use = true;
+	setdvar( "cod4mod_surv_buy", "" );
+	menu_send( a, items, "" );
+	self openmenu( "pausedmenu" );
 	for ( ;; )
 	{
 		wait 0.05;
 		if ( level.surv_over || !isdefined( self.surv_menu ) )
 			break;
-		if ( self meleebuttonpressed() || distance( self.origin, crate.origin ) > 110 )
-			break;
-		fire = self attackbuttonpressed();
-		ads = self adsbuttonpressed();
-		use = self usebuttonpressed();
+		buy = getdvar( "cod4mod_surv_buy" );
 		cmd = getdvar( "cod4mod_surv_cmd" );
-		if ( cmd == "next" || cmd == "prev" || cmd == "buyrow" || cmd == "close" )
+		if ( cmd == "close" )
 		{
 			setdvar( "cod4mod_surv_cmd", "" );
-			if ( cmd == "close" )
-				break;
+			buy = "close";
 		}
-		if ( ( fire && !last_fire ) || cmd == "next" )
-			sel = ( sel + 1 ) % items.size;
-		if ( ( ads && !last_ads ) || cmd == "prev" )
-			sel = ( sel + items.size - 1 ) % items.size;
-		if ( ( use && !last_use ) || cmd == "buyrow" )
-			m[ "info" ] settext( buy( items[ sel ] ) );
-		if ( fire != last_fire || ads != last_ads || use != last_use || cmd != "" )
-			menu_draw( items, sel );
-		last_fire = fire;
-		last_ads = ads;
-		last_use = use;
+		if ( buy == "" )
+			continue;
+		setdvar( "cod4mod_surv_buy", "" );
+		if ( buy == "close" )
+			break;
+		row = int( buy );
+		if ( row >= 0 && row < items.size )
+			menu_send( a, items, buy( items[ row ] ) );
 	}
-	if ( !isdefined( self.surv_last_sel ) )
-		self.surv_last_sel = [];
-	self.surv_last_sel[ a ] = sel;
+	self closemenu();
+	logstring( "armclose" );
 	close_menu();
 }
 
-menu_text( x, y, scale, text, color )
+// the rows and the header for the d3d9.dll's armory menu
+menu_send( a, items, result )
 {
-	e = maps\_cod4mod_survival::text_elem( "LEFT", x, y, scale, text, color );
-	e.horzalign = "fullscreen";
-	e.vertalign = "fullscreen";
-	e.sort = 6;
-	return e;
-}
-
-menu_draw( items, sel )
-{
-	m = self.surv_menu_elems;
-	rows = self.surv_menu_rows;
-	first = 0;
-	if ( sel >= rows )
-		first = sel - rows + 1;
+	rows = int( min( items.size, 26 ) );
 	for ( r = 0; r < rows; r++ )
 	{
-		it = items[ first + r ];
-		m[ "name" + r ] settext( it.name );
-		m[ "cost" + r ] settext( "$" + it.cost );
-		state = item_state( it );
-		m[ "state" + r ] settext( state );
-		color = ( 1, 1, 1 );
-		if ( state != "" && state != "OWNED" && state != "AMMO" )
-			color = ( 0.55, 0.55, 0.55 );
-		m[ "name" + r ].color = color;
+		it = items[ r ];
+		icon = "";
+		if ( isdefined( it.icon ) )
+			icon = it.icon;
+		logstring( "armrow " + r + " " + it.name + "^" + it.cost + "^" + self item_state( it ) + "^" + icon + "^" + item_text( it ) );
 	}
-	m[ "sel" ].y = self.surv_menu_top + 36 + ( sel - first ) * 16;
-	it = items[ sel ];
-	if ( isdefined( it.icon ) )
-	{
-		m[ "pic" ] setshader( it.icon, 128, 64 );
-		m[ "pic" ].alpha = 1;
-	}
-	else
-		m[ "pic" ].alpha = 0;
-	m[ "pic_name" ] settext( it.name );
-	m[ "cash" ] setvalue( self.surv_cash );
+	logstring( "armory " + a + "|" + self.surv_cash + "|" + level.surv_armory_titles[ a ] + "|" + result + "|" + rows );
 }
+
+// one line about the item, as MW3's armory panel
+item_text( it )
+{
+	switch ( it.kind )
+	{
+		case "weapon":
+			return "Buy it, or buy its ammo when owned ($750)";
+		case "ammo":
+			return "Full ammo for every weapon you carry";
+		case "grenade":
+			return "A full set of " + it.name;
+		case "claymore":
+			return "Proximity mines: plant them, enemies set them off";
+		case "c4":
+			return "Remote explosives: throw, then detonate";
+		case "armor":
+			return "Absorbs 250 damage before your health";
+		case "revive":
+			return "Get back up once when you go down";
+		case "airstrike":
+			return "Mark a target: jets bomb the area";
+		case "squad":
+			return "A friendly squad fights with you";
+	}
+	return "";
+}
+
 
 item_state( it )
 {
@@ -391,15 +363,6 @@ item_state( it )
 close_menu()
 {
 	p = level.player;
-	if ( !isdefined( p.surv_menu_elems ) )
-	{
-		p.surv_menu = undefined;
-		return;
-	}
-	keys = getarraykeys( p.surv_menu_elems );
-	for ( i = 0; i < keys.size; i++ )
-		p.surv_menu_elems[ keys[ i ] ] destroy();
-	p.surv_menu_elems = undefined;
 	p.surv_menu = undefined;
 	if ( level.surv_over )
 		return;
@@ -455,7 +418,7 @@ buy( it )
 			{
 				others = strtok( "flash_grenade smoke_grenade_american concussion_grenade", " " );
 				for ( i = 0; i < others.size; i++ )
-					if ( others[ i ] != it.weapon && p hasweapon( others[ i ] ) )
+					if ( others[ i ] != it.weapon && isdefined( level.surv_level_weapons[ others[ i ] ] ) && p hasweapon( others[ i ] ) ) // hasweapon fails on a weapon the level lacks
 						p takeweapon( others[ i ] );
 				if ( it.weapon == "flash_grenade" )
 					p setoffhandsecondaryclass( "flash" );

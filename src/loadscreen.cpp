@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -129,21 +130,26 @@ float paragraph(IDirect3DDevice9* d, const Font* f, const std::string& s, float 
     return y;
 }
 
-void drawLoading(IDirect3DDevice9* d) {
-    if (!loading || mapIndex < 0 || !assets.title || !assets.text) return;
-    if (GetTickCount() - loadStart > 240000) { loading = 0; return; } // something went wrong: never stay forever
-    const SurvivalMap& m = kSurvivalMaps[mapIndex];
+// Drawing over the finished frame: the game's state is saved and put back afterwards.
+struct Overlay {
+    IDirect3DDevice9* d;
     IDirect3DSurface9 *back = nullptr, *oldTarget = nullptr, *oldDepth = nullptr;
+    IDirect3DStateBlock9* saved = nullptr;
+    float W = 0, H = 0;
+    bool scene = false, ok = false;
+    explicit Overlay(IDirect3DDevice9* device);
+    ~Overlay();
+};
+Overlay::Overlay(IDirect3DDevice9* device) : d(device) {
     if (FAILED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return;
     D3DSURFACE_DESC desc{};
     back->GetDesc(&desc);
-    IDirect3DStateBlock9* saved = nullptr;
-    if (FAILED(d->CreateStateBlock(D3DSBT_ALL, &saved))) { back->Release(); return; }
+    if (FAILED(d->CreateStateBlock(D3DSBT_ALL, &saved))) { back->Release(); back = nullptr; return; }
     d->GetRenderTarget(0, &oldTarget);
     d->GetDepthStencilSurface(&oldDepth);
     d->SetRenderTarget(0, back);
     d->SetDepthStencilSurface(nullptr);
-    const float W = static_cast<float>(desc.Width), H = static_cast<float>(desc.Height), s = H / 480.0f;
+    W = static_cast<float>(desc.Width), H = static_cast<float>(desc.Height);
     const D3DVIEWPORT9 view{0, 0, desc.Width, desc.Height, 0, 1};
     d->SetViewport(&view);
     d->SetVertexShader(nullptr);
@@ -162,8 +168,29 @@ void drawLoading(IDirect3DDevice9* d) {
     d->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
     d->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
 
-    const bool scene = SUCCEEDED(d->BeginScene()); // the game may present from inside its own scene
-    ++frames[scene];
+    scene = SUCCEEDED(d->BeginScene()); // the game may present from inside its own scene
+    ok = true;
+}
+Overlay::~Overlay() {
+    if (!back) return;
+    if (scene) d->EndScene();
+    saved->Apply();
+    saved->Release();
+    d->SetRenderTarget(0, oldTarget);
+    d->SetDepthStencilSurface(oldDepth);
+    if (oldTarget) oldTarget->Release();
+    if (oldDepth) oldDepth->Release();
+    back->Release();
+}
+
+void drawLoading(IDirect3DDevice9* d) {
+    if (!loading || mapIndex < 0 || !assets.title || !assets.text) return;
+    if (GetTickCount() - loadStart > 240000) { loading = 0; return; } // something went wrong: never stay forever
+    const SurvivalMap& m = kSurvivalMaps[mapIndex];
+    Overlay o(d);
+    if (!o.ok) return;
+    const float W = o.W, H = o.H, s = H / 480.0f;
+    ++frames[o.scene];
     {
         solid(d);
         quad(d, 0, 0, W, H, rgba(0, 0, 0, 1), rgba(0, 0, 0, 1));
@@ -196,15 +223,46 @@ void drawLoading(IDirect3DDevice9* d) {
         quad(d, left, barY, (std::max)(1.0f, barW * frac), 6 * s, rgba(gold[0], gold[1], gold[2], 1), rgba(gold[0] * 0.75f, gold[1] * 0.75f, gold[2] * 0.75f, 1));
         const std::string state = frac >= 1 ? "Starting..." : "Loading...  " + std::to_string(static_cast<int>(frac * 100)) + "%";
         text(d, assets.text, state, left + barW - textWidth(assets.text, state, body), barY - 7 * s, body, rgba(0.9f, 0.9f, 0.9f, 1));
-        if (scene) d->EndScene();
     }
-    saved->Apply();
-    saved->Release();
-    d->SetRenderTarget(0, oldTarget);
-    d->SetDepthStencilSurface(oldDepth);
-    if (oldTarget) oldTarget->Release();
-    if (oldDepth) oldDepth->Release();
-    back->Release();
+}
+
+// Survival's 3D icons (engine waypoints) get their distance under them, MW3 style ("42 m"): the script names the points
+// ("mml x y z ...", 20 times a second: open armories, the last enemies), the DLL projects them every frame from the view
+// (cg.refdef 0x720078: x, y, width, height, tanHalfFovX, tanHalfFovY, vieworg, viewaxis forward, left, up).
+struct Label { float p[3]; };
+Label labels[8];
+volatile int labelCount;
+volatile DWORD labelTime;
+void survivalLabels(const char* s) {
+    int n = 0, used;
+    float x, y, z;
+    for (s += 3; n < 8 && sscanf_s(s, " %f %f %f%n", &x, &y, &z, &used) == 3; s += used) labels[n++] = {{x, y, z}};
+    labelCount = n;
+    labelTime = GetTickCount();
+}
+void drawLabels(IDirect3DDevice9* d) {
+    const int n = labelCount;
+    if (n <= 0 || GetTickCount() - labelTime > 300 || !assets.text || loading) return; // stale: the level ended or paused
+    if (gameDvar("cl_paused") == "1") return;
+    const char* rd = reinterpret_cast<const char*>(0x720078);
+    const int vw = *reinterpret_cast<const int*>(rd + 8), vh = *reinterpret_cast<const int*>(rd + 12);
+    const float tx = *reinterpret_cast<const float*>(rd + 16), ty = *reinterpret_cast<const float*>(rd + 20);
+    const float* org = reinterpret_cast<const float*>(rd + 24);
+    const float* ax = org + 3;
+    if (vw <= 0 || vh <= 0 || tx <= 0 || ty <= 0) return;
+    Overlay o(d);
+    if (!o.ok) return;
+    const float sx = o.W / vw, sy = o.H / vh, s = o.H / 480.0f, scale = 11.0f / assets.text->pixelHeight * s;
+    for (int i = 0; i < n; ++i) {
+        const float v[3] = {labels[i].p[0] - org[0], labels[i].p[1] - org[1], labels[i].p[2] - org[2]};
+        const float fwd = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
+        if (fwd < 4) continue; // behind
+        const float left = v[0] * ax[3] + v[1] * ax[4] + v[2] * ax[5], up = v[0] * ax[6] + v[1] * ax[7] + v[2] * ax[8];
+        const float px = (vw / 2.0f) * (1 - left / fwd / tx) * sx, py = (vh / 2.0f) * (1 - up / fwd / ty) * sy;
+        const int meters = static_cast<int>(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 0.0254f + 0.5f);
+        const std::string t = std::to_string(meters) + " m";
+        text(d, assets.text, t, px - textWidth(assets.text, t, scale) / 2, py + 14 * s, scale, rgba(1, 1, 1, 0.9f));
+    }
 }
 
 volatile LONG inPresent;
@@ -212,6 +270,8 @@ HRESULT(WINAPI* presentOriginal)(IDirect3DDevice9*, const RECT*, const RECT*, HW
 HRESULT WINAPI onPresent(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* g) {
     InterlockedExchange(&inPresent, 1);
     drawLoading(d);
+    survivalFrame();
+    drawLabels(d);
 #ifdef COD4MOD_TEST
     testFrame(d);
 #endif
@@ -226,6 +286,8 @@ HRESULT WINAPI onSwap(IDirect3DSwapChain9* chain, const RECT* a, const RECT* b, 
         IDirect3DDevice9* d = nullptr;
         if (SUCCEEDED(chain->GetDevice(&d))) {
             drawLoading(d);
+            survivalFrame();
+            drawLabels(d);
 #ifdef COD4MOD_TEST
             testFrame(d);
 #endif
@@ -316,3 +378,5 @@ void zoneOpened(const char* name, HANDLE file) { // surv_<map>.ff opened from su
 void levelStarted() {
     if (InterlockedExchange(&loading, 0)) modLog("[mod] loading screen done after " + std::to_string((GetTickCount() - loadStart) / 1000.0) + " s, frames " + std::to_string(frames[1]) + " + " + std::to_string(frames[0]) + " outside a scene, swaps " + std::to_string(swaps) + "\n");
 }
+
+void survivalLabelPoints(const char* s) { survivalLabels(s); }

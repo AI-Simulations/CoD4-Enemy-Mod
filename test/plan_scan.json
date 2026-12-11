@@ -1,0 +1,24 @@
+{
+ "seconds": 36,
+ "args": [
+  "+set",
+  "r_mode",
+  "1280x720",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ]
+ ]
+}

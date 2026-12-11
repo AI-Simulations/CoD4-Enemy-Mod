@@ -1,0 +1,179 @@
+{
+ "seconds": 305,
+ "args": [
+  "+set",
+  "r_mode",
+  "640x480",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_bloc"
+  ],
+  [
+   33,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   34,
+   "test_shot"
+  ],
+  [
+   39,
+   "set cod4mod_enemy 2;devmap surv_bog"
+  ],
+  [
+   55,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   56,
+   "test_shot"
+  ],
+  [
+   61,
+   "set cod4mod_enemy 2;devmap surv_broadcast"
+  ],
+  [
+   77,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   78,
+   "test_shot"
+  ],
+  [
+   83,
+   "set cod4mod_enemy 2;devmap surv_carentan"
+  ],
+  [
+   99,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   100,
+   "test_shot"
+  ],
+  [
+   105,
+   "set cod4mod_enemy 2;devmap surv_cargoship"
+  ],
+  [
+   121,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   122,
+   "test_shot"
+  ],
+  [
+   127,
+   "set cod4mod_enemy 2;devmap surv_citystreets"
+  ],
+  [
+   143,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   144,
+   "test_shot"
+  ],
+  [
+   149,
+   "set cod4mod_enemy 2;devmap surv_convoy"
+  ],
+  [
+   165,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   166,
+   "test_shot"
+  ],
+  [
+   171,
+   "set cod4mod_enemy 2;devmap surv_countdown"
+  ],
+  [
+   187,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   188,
+   "test_shot"
+  ],
+  [
+   193,
+   "set cod4mod_enemy 2;devmap surv_crash"
+  ],
+  [
+   209,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   210,
+   "test_shot"
+  ],
+  [
+   215,
+   "set cod4mod_enemy 2;devmap surv_farm"
+  ],
+  [
+   231,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   232,
+   "test_shot"
+  ],
+  [
+   237,
+   "set cod4mod_enemy 2;devmap surv_showdown"
+  ],
+  [
+   253,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   254,
+   "test_shot"
+  ],
+  [
+   259,
+   "set cod4mod_enemy 2;devmap surv_strike"
+  ],
+  [
+   275,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   276,
+   "test_shot"
+  ],
+  [
+   281,
+   "set cod4mod_enemy 2;devmap surv_vacant"
+  ],
+  [
+   297,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd ctrace"
+  ],
+  [
+   298,
+   "test_shot"
+  ]
+ ]
+}

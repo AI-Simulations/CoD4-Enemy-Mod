@@ -74,6 +74,24 @@ void viewKick(bool survival) {
                      : "reset bg_viewKickScale;reset bg_viewKickMax;reset bg_viewKickMin;reset bg_viewKickRandom;reset hud_fade_compass;reset player_meleeDamageMultiplier;reset player_sprintTime;reset compassMaxRange");
 }
 
+// F5 starts the next wave in Survival (MW3's ready-up key on PC; the MW2 port's too): read from the game window's messages,
+// so the player's own key bindings stay as they are. In Survival the key goes no further (CoD4 may have it bound).
+namespace readyKey {
+WNDPROC original;
+LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if ((msg == WM_KEYDOWN || msg == WM_KEYUP) && wp == VK_F5 && dvarInt("cod4mod_enemy") == 2) {
+        if (msg == WM_KEYDOWN && !(lp & 0x40000000)) addText("set cod4mod_surv_ready 1"); // not on auto-repeat
+        return 0;
+    }
+    return CallWindowProcA(original, w, msg, wp, lp);
+}
+void install() {
+    const HWND w = *reinterpret_cast<HWND*>(0x13E3FDC);
+    if (!w || reinterpret_cast<WNDPROC>(GetWindowLongPtrA(w, GWLP_WNDPROC)) == proc) return;
+    original = reinterpret_cast<WNDPROC>(SetWindowLongPtrA(w, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(proc)));
+}
+} // namespace readyKey
+
 // MW3's aim over sprint (Survival only): CoD4 ignores the aim key while the sprint key is held (the sprint runs on), MW3
 // ends the sprint and aims, and sprints again when the aim ends with the key still down. The client's key states
 // (kbutton_t: down[2], downtime +8, msec +0xC, active +0x10, wasPressed +0x11) feed the usercmd's buttons: while aiming,
@@ -111,6 +129,7 @@ void install() {
 
 RawFile* __cdecl findScript(int type, const char* name) {
     aimRules::install();
+    readyKey::install();
     allowCheats();
     redCrosshair(dvarInt("cod4mod_enemy") != 1);
     viewKick(dvarInt("cod4mod_enemy") == 2);
@@ -206,14 +225,17 @@ const char* weaponIcon(const char* weapon) {
     const int index = reinterpret_cast<int(__cdecl*)(const char*)>(0x5BEC90)(weapon);
     const char* def = index > 0 ? reinterpret_cast<const char**>(0x14227A8)[index] : nullptr;
     if (!def) return "";
+    const char* any = ""; // grenades' icons are "hud_us_grenade" and the like: the first "hud_" material when no "hud_icon"
     __try { // the scan probes memory that the zone loader may still be changing
         for (int at = 0; at < 0x800; at += 4) {
             const char* const* m = *reinterpret_cast<const char* const* const*>(def + at);
             if (!m || IsBadReadPtr(m, 4) || IsBadReadPtr(*m, 9)) continue;
-            if (!strncmp(*m, "hud_icon", 8) && !IsBadStringPtrA(*m, 64)) return *m;
+            if (IsBadStringPtrA(*m, 64)) continue;
+            if (!strncmp(*m, "hud_icon", 8)) return *m;
+            if (!*any && !strncmp(*m, "hud_", 4)) any = *m;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    return "";
+    return any;
 }
 void command(int* e, const char* what) {
     const int sentient = field(e, kSentient);
@@ -279,12 +301,17 @@ void __cdecl logFunction() {
     if (!strncmp(s, "cmd:", 4)) addText(s + 4);
     else if (!strcmp(s, "crosshair")) redCrosshair(false);
     else if (!strcmp(s, "surv_loaded")) levelStarted();
-    else if (!strcmp(s, "endmenu")) survivalEndMenu(2); // the end screen's buttons
+    else if (!strncmp(s, "mml", 3)) survivalLabelPoints(s); // the 3D icons' distances, 20 times a second
+    else if (!strcmp(s, "endmenu")) survivalEndMenu(2);
+    else if (!strncmp(s, "armrow ", 7)) survivalArmoryRow(s + 7);
+    else if (!strncmp(s, "armory ", 7)) survivalArmory(s + 7);
+    else if (!strcmp(s, "armclose")) survivalEndMenu(1); // the pause menu as Survival's again // the end screen's buttons
     else if (!strncmp(s, "feel ", 5)) weaponFeel(s + 5); // Survival: MW3 weapon times
-    else if (!strncmp(s, "mm", 2) && (!s[2] || s[2] == ' ')) survivalMarkers(s); // the minimap's markers, 10 times a second
+    else if (!strncmp(s, "mm", 2) && (!s[2] || s[2] == ' ' || (s[2] == 'w' && (!s[3] || s[3] == ' ')))) survivalMarkers(s); // the minimap's markers, 10 times a second
     else if (!strncmp(s, "icon ", 5)) returnString(weaponIcon(s + 5)); // name = logstring( "icon " + weapon );
 #ifdef COD4MOD_TEST
     else if (!strncmp(s, "bot ", 4)) botCommand(s);
+    else if (!strcmp(s, "mmturn")) survivalTurnMark();
     else if (recordTime() >= 0) modLog("@" + std::to_string(recordTime()) + " [gsc] " + std::string(s) + "\n");
 #endif
     else modLog("[gsc] " + std::string(s) + "\n");

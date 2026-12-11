@@ -378,6 +378,9 @@ struct Compass {
 Compass* compass; // never freed: the menu keeps pointing at its items
 } // namespace
 void survivalCompass(bool on) {
+    // CoD4's game messages (pickups, "Not enough ammo") are drawn top left, where the minimap is: below it in Survival
+    if (ui::Menu* msg = static_cast<ui::Menu*>(gameAsset(21, "gamemessages")))
+        if (msg->window.name && !strcmp(msg->window.name, "gamemessages")) msg->window.rect.y = on ? 150.0f : 10.0f;
     ui::Menu* m = static_cast<ui::Menu*>(gameAsset(21, "compass"));
     if (!m || !m->window.name || strcmp(m->window.name, "compass") || m->itemCount < 1) return;
     const bool patched = compass && compass->menu == m && m->items == compass->list.data();
@@ -462,7 +465,7 @@ void survivalEndMenu(int mode) {
     if ((!m->window.name || strcmp(m->window.name, "pausedmenu") || m->itemCount != 11) && !(endScreen && endScreen->menu == m)) return;
     const bool patched = endScreen && endScreen->menu == m;
     if (patched && mode == 1 && m->items == endScreen->pause.data()) return; // already (each level start asks)
-    if (patched) *m = endScreen->saved;
+    if (patched) { const unsigned open = m->window.dynamicFlags; const int cursor = m->cursorItem; *m = endScreen->saved; m->window.dynamicFlags = open, m->cursorItem = cursor; } // still open or not
     if (!mode) {
         if (endScreen) endScreen->menu = nullptr;
         return;
@@ -501,10 +504,217 @@ void survivalEndMenu(int mode) {
     modLog(mode == 2 ? "[mod] survival end menu ready\n" : "[mod] survival pause menu\n");
 }
 
+// ---- Survival armory: MW3's buy menu with the mouse (the pause menu's mode 3) ----
+// The script sends the rows ("armrow <i> name^cost^state^icon^description") and then the header ("armory <a>|<cash>|<title>|
+// <result line>|<rows>"), opens the pause menu and buys what is clicked: a row's action sets cod4mod_surv_buy to its number,
+// Back, Esc or closing set it to "close". The highlighted row (mouse or arrows) fills the panel on the right: picture, name,
+// description, price. Rows the player cannot buy yet are grey.
+struct ArmoryRow { std::string name, cost, state, icon, desc; };
+struct Armory {
+    std::deque<ui::Item> own;
+    std::vector<ui::Item*> list, rows, costs;
+    std::deque<std::string> text;    // the strings the items point at
+    std::deque<std::string> actions; // the rows' actions (kept while the items live)
+    std::vector<ArmoryRow> data;
+    ui::Item *title = nullptr, *cash = nullptr, *info = nullptr, *pic = nullptr, *picName = nullptr, *picDesc = nullptr, *picCost = nullptr;
+    int shown = -2;
+};
+static Armory armory;
+static const char* keep(const std::string& s) { armory.text.push_back(s); return armory.text.back().c_str(); }
+void survivalArmoryRow(const char* s) {
+    int i = atoi(s);
+    const char* p = strchr(s, ' ');
+    if (i < 0 || i > 40 || !p) return;
+    std::vector<std::string> f;
+    std::string cur;
+    for (++p; ; ++p) {
+        if (!*p || *p == '^') { f.push_back(cur); cur.clear(); if (!*p) break; }
+        else cur += *p;
+    }
+    f.resize(5);
+    if (static_cast<int>(armory.data.size()) <= i) armory.data.resize(i + 1);
+    armory.data[i] = {f[0], f[1], f[2], f[3], f[4]};
+}
+static ui::Item* armoryItem(const ui::Item* like, float x, float y, float w, float h, const char* text, float scale, int align) {
+    armory.own.push_back(*like);
+    ui::Item* i = &armory.own.back();
+    i->window.name = "";
+    i->visible.count = 0;
+    i->window.rect = i->window.rectClient = {x, y, w, h, 2, 0}; // from the screen's middle, as the end screen's buttons
+    i->text = text;
+    i->textScale = scale;
+    i->textAlign = align, i->textAlignX = align == 10 ? -6.0f : align == 8 ? 6.0f : 0, i->textAlignY = 0;
+    i->action = i->onFocus = i->leaveFocus = i->mouseEnter = i->mouseExit = nullptr;
+    armory.list.push_back(i);
+    return i;
+}
+void survivalArmory(const char* s) {
+    ui::Menu* m = static_cast<ui::Menu*>(gameAsset(21, "pausedmenu"));
+    if (!m) return;
+    if (!endScreen || endScreen->menu != m) survivalEndMenu(1); // patched (and saved) as Survival's pause menu first, once:
+    if (!endScreen || endScreen->menu != m) return;              // again would restore the open menu's state and hide it
+    std::vector<std::string> f;
+    std::string cur;
+    for (; ; ++s) {
+        if (!*s || *s == '|') { f.push_back(cur); cur.clear(); if (!*s) break; }
+        else cur += *s;
+    }
+    f.resize(5);
+    const int count = (std::min)(atoi(f[4].c_str()), static_cast<int>(armory.data.size()));
+    const bool rebuild = static_cast<int>(armory.rows.size()) != count || !armory.title || armory.title->text != armory.text.front().c_str() || f[2] != armory.text.front();
+    const ui::Item* deco = m->items[0];   // the "Paused" caption: a decoration
+    const ui::Item* press = m->items[2];  // Resume Game: a button
+    if (rebuild) {
+        armory.own.clear(), armory.list.clear(), armory.rows.clear(), armory.costs.clear(), armory.text.clear(), armory.actions.clear();
+        keep(f[2]);
+        ui::Item* back = armoryItem(deco, -310, 56, 620, 372, "", 0.3f, 8);
+        back->window.style = 1;
+        back->window.backColor[0] = back->window.backColor[1] = back->window.backColor[2] = 0.05f, back->window.backColor[3] = 0.85f;
+        armory.title = armoryItem(deco, -310, 56, 620, 30, armory.text.front().c_str(), 0.42f, 8);
+        armory.title->window.style = 1;
+        armory.title->window.backColor[0] = armory.title->window.backColor[1] = armory.title->window.backColor[2] = 0.15f, armory.title->window.backColor[3] = 0.95f;
+        armory.cash = armoryItem(deco, 110, 56, 200, 30, "", 0.38f, 10);
+        for (int r = 0; r < count; ++r) {
+            const float x = -302.0f + (r / 13) * 194, y = 94.0f + (r % 13) * 22;
+            ui::Item* row = armoryItem(press, x, y, 188, 20, "", 0.28f, 8);
+            row->window.style = 1;
+            row->window.backColor[0] = row->window.backColor[1] = row->window.backColor[2] = 0.2f, row->window.backColor[3] = 0.6f;
+            armory.actions.push_back("\"play\" \"mouse_click\" ; \"execnow\" \"set cod4mod_surv_buy " + std::to_string(r) + "\" ; ");
+            row->action = armory.actions.back().c_str();
+            armory.rows.push_back(row);
+            armory.costs.push_back(armoryItem(deco, x, y, 188, 20, "", 0.26f, 10));
+        }
+        ui::Item* panel = armoryItem(deco, 92, 94, 212, 286, "", 0.3f, 8);
+        panel->window.style = 1;
+        panel->window.backColor[0] = panel->window.backColor[1] = panel->window.backColor[2] = 0.12f, panel->window.backColor[3] = 0.8f;
+        armory.pic = armoryItem(deco, 102, 104, 192, 96, "", 0.3f, 8);
+        armory.pic->window.style = 3; // the item's picture
+        armory.pic->window.background = nullptr;
+        for (float& c : armory.pic->window.foreColor) c = 1;
+        armory.picName = armoryItem(deco, 92, 210, 212, 24, "", 0.36f, 9);
+        armory.picDesc = armoryItem(deco, 92, 236, 212, 20, "", 0.26f, 9);
+        armory.picCost = armoryItem(deco, 92, 262, 212, 24, "", 0.34f, 9);
+        armory.info = armoryItem(deco, -310, 398, 400, 24, "", 0.3f, 8);
+        ui::Item* backButton = armoryItem(press, 200, 396, 104, 26, "Back", 0.34f, 9);
+        backButton->window.style = 1;
+        backButton->window.backColor[0] = backButton->window.backColor[1] = backButton->window.backColor[2] = 0.2f, backButton->window.backColor[3] = 0.8f;
+        backButton->action = "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; ";
+        for (ui::Item* i : armory.list) i->parent = m;
+        armory.shown = -2;
+    }
+    armory.cash->text = keep("$" + f[1]);
+    armory.info->text = keep(f[3]);
+    for (int r = 0; r < count; ++r) {
+        const ArmoryRow& d = armory.data[r];
+        armory.rows[r]->text = keep(d.name);
+        armory.costs[r]->text = keep(d.state.empty() ? "$" + d.cost : d.state == "AMMO" || d.state == "OWNED" ? d.state + "  $" + d.cost : d.state);
+        const bool can = d.state.empty() || d.state == "AMMO" || d.state == "OWNED";
+        for (ui::Item* i : {armory.rows[r], armory.costs[r]}) {
+            i->window.foreColor[0] = i->window.foreColor[1] = i->window.foreColor[2] = can ? 1.0f : 0.5f, i->window.foreColor[3] = 1;
+            if (i == armory.costs[r] && can) i->window.foreColor[0] = 0.55f, i->window.foreColor[2] = 0.55f; // prices in money green
+        }
+    }
+    armory.shown = -2; // the panel again
+    if (armory.text.size() > 4000) armory.text.erase(armory.text.begin() + 1, armory.text.begin() + 1000); // old texts nothing shows
+    m->items = armory.list.data();
+    m->itemCount = static_cast<int>(armory.list.size());
+    m->onOpen = "\"focusfirst\" ; ";
+    m->onClose = "\"execnow\" \"set cod4mod_surv_buy close\" ; ";
+    m->onEsc = "\"close\" \"pausedmenu\" ; ";
+}
+// per frame: the highlighted row fills the panel
+static void armoryFrame() {
+    if (!endScreen || !endScreen->menu || endScreen->menu->items != armory.list.data() || armory.rows.empty()) return;
+    int focus = -1;
+    for (size_t r = 0; r < armory.rows.size(); ++r) {
+        float* back = armory.rows[r]->window.backColor;
+        const bool on = (armory.rows[r]->window.dynamicFlags & 2) != 0; // WINDOW_HASFOCUS: the mouse or the arrow keys
+        if (on) focus = static_cast<int>(r);
+        back[0] = on ? 0.75f : 0.2f, back[1] = on ? 0.6f : 0.2f, back[2] = on ? 0.2f : 0.2f, back[3] = on ? 0.55f : 0.6f; // MW3's amber bar
+    }
+    if (focus < 0 || focus == armory.shown || focus >= static_cast<int>(armory.data.size())) return;
+    armory.shown = focus;
+    const ArmoryRow& d = armory.data[focus];
+    armory.pic->window.background = d.icon.empty() ? nullptr : material(d.icon.c_str());
+    armory.pic->window.rect.w = armory.pic->window.rectClient.w = armory.pic->window.background ? 192.0f : 0.0f;
+    armory.picName->text = keep(d.name);
+    armory.picDesc->text = keep(d.desc);
+    armory.picCost->text = keep(d.state.empty() || d.state == "AMMO" || d.state == "OWNED" ? "$" + d.cost : d.state);
+}
+
 // "mm <kind> <x> <y> ...": the minimap's markers from the script, x and y in pixels from the map's middle (the player).
 // Kinds: d an enemy dot, a0 a1 a2 the armories, h a helicopter. The ones not named hide.
+// "mmw <kind> <x> <y> ...": the same markers by world position; survivalFrame places them every frame from the current view
+// (cg.refdef: vieworg 0x720090, viewaxis 0x72009C), so they follow each turn and step at once. The script names them 10
+// times a second, which is often enough for what moves on its own (enemies, helicopters).
+struct WorldMark { int at; float x, y; };
+static WorldMark worldMarks[30];
+static volatile int worldCount = -1; // -1: the script places the markers itself ("mm")
+static void placeMarker(int at, float x, float y) {
+    ui::Window& w = compass->markers[at]->window;
+    w.rect.x = w.rectClient.x = 57 + x - w.rect.w / 2; // the map part is 102 x 102 at 6, 18 in the menu
+    w.rect.y = w.rectClient.y = 69 + y - w.rect.h / 2;
+}
+#ifdef COD4MOD_TEST
+static int turnFrames = -1;
+static DWORD turnTime;
+static float turnX, turnY;
+void survivalTurnMark() {
+    if (!compass || compass->markers.size() != 30) return;
+    turnX = compass->markers[26]->window.rect.x, turnY = compass->markers[26]->window.rect.y, turnTime = GetTickCount(), turnFrames = 0;
+}
+#endif
+void survivalFrame() {
+    armoryFrame();
+    const float* org = reinterpret_cast<const float*>(0x720090);  // cg.refdef.vieworg
+    const float* axis = reinterpret_cast<const float*>(0x72009C); // cg.refdef.viewaxis[0], forward
+    if (!compass || compass->markers.size() != 30) return;
+    const float flat = sqrtf(axis[0] * axis[0] + axis[1] * axis[1]);
+#ifdef COD4MOD_TEST
+    if (turnFrames >= 0) { // test: frames and ms from the script's turn ("mmturn") until armory 2's marker moves
+        static float viewX, viewY;
+        static int viewFrame;
+        if (turnFrames == 0) viewX = axis[0], viewY = axis[1], viewFrame = -1;
+        else if (viewFrame < 0 && axis[0] * viewX + axis[1] * viewY < 0.7f) viewFrame = turnFrames; // the view itself turned
+        const ui::Window& a2 = compass->markers[26]->window;
+        if (fabsf(a2.rect.x - turnX) > 4 || fabsf(a2.rect.y - turnY) > 4) {
+            modLog("[test] minimap followed the turn after " + std::to_string(turnFrames) + " frames, " + std::to_string(GetTickCount() - turnTime) +
+                   " ms; the view turned at frame " + std::to_string(viewFrame) + "\n");
+            turnFrames = -1;
+        } else if (++turnFrames > 300) modLog("[test] minimap did not follow the turn\n"), turnFrames = -1;
+    }
+#endif
+    const int n = worldCount;
+    if (n < 0 || flat < 0.01f) return;
+    const char* range = *reinterpret_cast<const char* const*>(0x6F2D80); // compassMaxRange (dvar_t, value at +0xC)
+    const float r = range && *reinterpret_cast<const float*>(range + 0xC) > 0 ? *reinterpret_cast<const float*>(range + 0xC) : 3500;
+    const float fx = axis[0] / flat, fy = axis[1] / flat, scale = 51 / r;
+    for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
+    for (int k = 0; k < n; ++k) {
+        const float dx = worldMarks[k].x - org[0], dy = worldMarks[k].y - org[1];
+        float x = (dx * fy - dy * fx) * scale, y = -(dx * fx + dy * fy) * scale;
+        const float edge = fmaxf(fabsf(x), fabsf(y));
+        if (edge > 47) x = x * 47 / edge, y = y * 47 / edge; // far ones stay on the edge
+        placeMarker(worldMarks[k].at, x, y);
+    }
+}
 void survivalMarkers(const char* s) {
     if (!compass || compass->markers.size() != 30) return;
+    if (!strncmp(s, "mmw", 3)) {
+        int dots = 0, helis = 0, n = 0, used;
+        char kind[4];
+        float x, y;
+        for (s += 3; n < 30 && sscanf_s(s, " %3s %f %f%n", kind, static_cast<unsigned>(sizeof kind), &x, &y, &used) == 3; s += used) {
+            int at = -1;
+            if (kind[0] == 'd' && dots < 24) at = dots++;
+            else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 24 + kind[1] - '0';
+            else if (kind[0] == 'h' && helis < 3) at = 27 + helis++;
+            if (at >= 0) worldMarks[n++] = {at, x, y};
+        }
+        worldCount = n;
+        return;
+    }
+    worldCount = -1;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
     int dots = 0, helis = 0;
     char kind[4];

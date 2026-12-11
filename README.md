@@ -43,7 +43,8 @@ The player has 400 health (4x MW3's base; damage counts 1:1, it regenerates as C
 Damage feedback runs on the real health (engine health 400), so CoD4's red overlay, breathing and hit arcs show near death; below
 30% health a pulsing low-health vignette adds to it. Armor breaking flashes the armor bar red with an "ARMOR BROKEN" note.
 3D icons (hud elements with setwaypoint, effect materials surv_way_* built into mod.ff, seen through walls) mark the armories
-(rifle, grenade, jet; grey while locked) and, when 3 or fewer enemies are left, each of them (MP's kill marker).
+(rifle, grenade, jet; grey while locked) and, when 3 or fewer enemies are left, each of them (MP's kill marker); no labels,
+only the distance ("42 m") under each, drawn by the DLL every frame from the current view (IW3 waypoints cannot carry text).
 XP and the 50 MW3 ranks are kept in `cod4mod_surv_xp` (config), the best wave per map in `cod4mod_surv_best_<map>`.
 Between waves 30 s, or hold Use away from a crate to start the next wave sooner.
 Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns: pistols, SMGs,
@@ -58,9 +59,12 @@ Menu, and the Survival HUD hides while a menu is open.
 
 HUD (MW3's layout, CoD4's fonts): CoD4 multiplayer's rotating minimap top left (the DLL rebuilds the SP compass menu from MP's
 parts in Survival; red dots (dogs and helicopters too) for enemies that fired, are within 900 units or seen within 2500, kept 3 s, armory and helicopter icons, drawn as compass items), wave
-and enemies top centre, armor bar, money, rank insignia and XP bar bottom left, self-revive by the ammo, kill money "+N" by the
+and enemies top centre (one centred text each), armor bar, money, rank insignia and XP bar bottom left above CoD4's dpad slots
+(GL, claymore, C4 icons and counts reach x 64 up to 138 px from the bottom), game messages below the minimap, self-revive by the ammo, kill money "+N" by the
 crosshair, hit markers with their tick on every hit, wave start/end splashes and MW3's wave bonus list (time, wave, kills,
-headshots, accuracy, damage taken). Armory lists show the highlighted item's picture (the weapon's HUD icon, found by the DLL).
+headshots, accuracy, damage taken). The minimap's markers are placed by the DLL every frame from the
+current view (the script sends world positions, "mmw"): at most one frame behind the view (it was up to 3 frames / 109 ms).
+F5 (read by the DLL, no rebinding) or holding Use starts the next wave in the intermission and the first at the start.
 Being hit kicks the view far less (bg_viewKickScale 0.05, as MW3 lowers it); the DLL restores the defaults outside Survival.
 Health and damage follow MW3 Special Ops on Regular (solo): 400 health, damage x 100/350 (player_damageMultiplier), melee x 0.5,
 health back to full 2 s after the last hit (4.5 s after falling to 2 % or less); the first hit that would kill leaves the
@@ -72,7 +76,11 @@ Survival plays with MW3's feel: each gun takes MW3's class median (the iw5 guns)
 sprint in/out, raise, drop, quick raise/drop, reload), at least MW3's move speeds, and MW3's lower vertical view kick (the
 DLL's weaponFeel logs every change); the sprint lasts 12.8 s (player_sprintTime, CoD4 4); aiming (held or toggled) ends a
 sprint and the sprint picks up again when the aim ends with the key still down (CoD4 runs on and ignores the aim).
-The armories are MW3-style terminals (crates with a 3D icon by type through walls and a minimap icon, always shown), spread
+The armories are MW3-style stations: the map's own MP headquarters radio case with its clip brushes (the level keeps three sets,
+moved under each station and disconnectpaths'd, so the case is solid to the player and the AI keeps valid paths), a laptop
+on the equipment and air support cases, and what each sells on top (rifles, a claymore and C4, a radio). The buy list is a
+menu like MW3's (the DLL builds it in the pause menu): mouse hover highlights a row and fills the panel (picture, name,
+description, price), click or Enter buys, arrows move, Back or Esc closes. Each has a 3D icon and a minimap icon, spread
 over the map as in MW3: the Weapon Armory a short run from the start, the other two on open ground in other areas, 700+
 units apart (`tools/port_mp_map.py --gsc all` regenerates only the level scripts). The minimap uses each MP map's own scale
 (its compassmaxrange, 1400-2200; the DLL resets it outside Survival).
@@ -105,7 +113,7 @@ materials (map pictures, minimaps, rank insignia, minimap icons; their images st
 loads it as the game's mod zone. Maps whose vision file is not in SP's common zone (Broadcast, Chinatown) get it from the MP zone.
 
 - Test aids: `cod4mod_surv_fast 1` (8 s intermission), `cod4mod_surv_open 1` (all armories open),
-  `cod4mod_surv_cmd` go, ready, killall, near, god, die, cash N, xp N, wave N, warp N (to armory N), buy N, next, prev, buyrow, close, mark,
+  `cod4mod_surv_cmd` go, ready, killall, near, god, die, cash N, xp N, wave N, warp N (to armory N), buy N, close, mark, ctrace (station collision), cdist, killbut N, dropgun W, face, turn,
   revives N, lookheli (aim at a helicopter), shootheli (kill one), aim / aimoff (the view follows the nearest enemy in sight). Test cash/xp is not counted in the summary.
   The test DLL's `test_mouse x y [1]` moves the game's cursor to x y of the 640x480 menu space (1: and clicks); it gives the hidden
   game its own cursor (GetCursorPos/SetCursorPos) and makes its window the foreground one, which the mouse polling needs.
