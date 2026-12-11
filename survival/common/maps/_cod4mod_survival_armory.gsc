@@ -62,18 +62,18 @@ preload()
 			level.surv_items[ a ][ level.surv_items[ a ].size ] = it;
 		}
 	}
-	// Extra equipment, air support streaks, and MW3-style perks (appended dynamically across all 16 maps)
+	// Extra equipment, air support streaks, and MW3-style perks (ranks aligned to MW3 survival_armories.csv; 2D UI materials)
 	add_extra_item( 1, "ammo", "ammo", "Full Ammo Resupply", 750, 0, "compass_objpoint_ammo" );
-	add_extra_item( 1, "sentry", "sentry", "Auto-Sentry Turret", 3000, 6, "surv_way_equipment" );
-	add_extra_item( 1, "heavy_armor", "heavy_armor", "Heavy Ballistic Armor", 3500, 12, "specialty_pistoldeath" );
-	add_extra_item( 2, "predator", "predator", "Predator Missile", 2500, 2, "compass_objpoint_airstrike" );
-	add_extra_item( 2, "chopper_support", "chopper_support", "Attack Helicopter", 4500, 10, "compass_objpoint_helicopter" );
-	add_extra_item( 2, "perk_fastreload", "perk_fastreload", "Perk: Sleight of Hand", 3000, 4, "surv_way_weapons" );
-	add_extra_item( 2, "perk_steadyaim", "perk_steadyaim", "Perk: Steady Aim", 3000, 5, "surv_way_weapons" );
-	add_extra_item( 2, "perk_bulletdamage", "perk_bulletdamage", "Perk: Stopping Power", 4000, 8, "surv_way_weapons" );
-	add_extra_item( 2, "perk_rof", "perk_rof", "Perk: Double Tap", 4000, 9, "surv_way_weapons" );
-	add_extra_item( 2, "perk_longersprint", "perk_longersprint", "Perk: Extreme Conditioning", 3000, 6, "surv_way_air" );
-	add_extra_item( 2, "perk_armorvest", "perk_armorvest", "Perk: Juggernaut", 5000, 14, "specialty_pistoldeath" );
+	add_extra_item( 1, "sentry", "sentry", "Auto-Sentry Turret", 3000, 16, "surv_mm_equipment" );
+	add_extra_item( 1, "heavy_armor", "heavy_armor", "Heavy Ballistic Armor", 3500, 24, "specialty_pistoldeath" );
+	add_extra_item( 2, "predator", "predator", "Predator Missile", 2500, 0, "compass_objpoint_airstrike" );
+	add_extra_item( 2, "chopper_support", "chopper_support", "Attack Helicopter", 4500, 19, "compass_objpoint_helicopter" );
+	add_extra_item( 2, "perk_steadyaim", "perk_steadyaim", "Perk: Steady Aim", 3000, 7, "rank_1stlt1" );
+	add_extra_item( 2, "perk_bulletdamage", "perk_bulletdamage", "Perk: Stopping Power", 4000, 21, "rank_capt1" );
+	add_extra_item( 2, "perk_rof", "perk_rof", "Perk: Double Tap", 4000, 29, "rank_maj1" );
+	add_extra_item( 2, "perk_longersprint", "perk_longersprint", "Perk: Extreme Conditioning", 4000, 35, "rank_col1" );
+	add_extra_item( 2, "perk_armorvest", "perk_armorvest", "Perk: Juggernaut", 5000, 42, "specialty_pistoldeath" );
+	add_extra_item( 2, "perk_fastreload", "perk_fastreload", "Perk: Sleight of Hand", 5000, 49, "rank_sgt1" );
 	// the weapon armory's tabs: its weapon classes in table order, then the upgrades of the gun in hand
 	level.surv_tabs = [];
 	items = level.surv_items[ 0 ];
@@ -229,7 +229,7 @@ init()
 		way.y = crate.origin[ 1 ];
 		way.z = crate.origin[ 2 ] + 64;
 		way.color = ( 0.5, 0.5, 0.5 );
-		way.alpha = 0.5;
+		way.alpha = 0; // D3D9 drawLabels draws the unified MW3 3D badge + icon + distance on the exact camera frame
 		way.hidewheninmenu = true;
 		way.surv_icon = strtok( "surv_way_weapons surv_way_equipment surv_way_air", " " )[ a ];
 		w = 8;
@@ -337,7 +337,7 @@ proximity()
 	}
 }
 
-// The 3D icons: hidden near the crate or in a menu
+// The 3D icons: hidden near the crate or in a menu (rendered by D3D9 drawLabels via last_enemies)
 markers()
 {
 	level endon( "surv_over" );
@@ -347,12 +347,7 @@ markers()
 		for ( a = 0; a < level.surv_armories.size; a++ )
 		{
 			c = level.surv_armories[ a ];
-			alpha = 0.5;
-			if ( isdefined( self.surv_menu ) || distance( c.origin, self.origin ) < 110 || !isdefined( level.surv_intro_done ) ) // none over the start banner
-				alpha = 0;
-			else if ( c.surv_open )
-				alpha = 0.95;
-			c.surv_way.alpha = alpha;
+			c.surv_way_show = !isdefined( self.surv_menu ) && distance( c.origin, self.origin ) >= 110 && isdefined( level.surv_intro_done );
 		}
 	}
 }
@@ -373,6 +368,7 @@ open_menu( crate )
 	setdvar( "cod4mod_surv_buy", "" );
 	all = items;
 	tab = -1;
+	sub_weapon = undefined;
 	if ( a == 0 && level.surv_tabs.size )
 	{
 		tab = 0; // the class of the gun in hand
@@ -410,6 +406,7 @@ open_menu( crate )
 			t = int( getsubstr( buy, 1 ) );
 			if ( tab >= 0 && t >= 0 && t < level.surv_tabs.size )
 			{
+				sub_weapon = undefined;
 				tab = t;
 				items = self tab_items( all, tab );
 				result = "";
@@ -423,8 +420,25 @@ open_menu( crate )
 		row = int( buy );
 		if ( row >= 0 && row < items.size )
 		{
-			result = buy( items[ row ] );
-			if ( tab >= 0 )
+			picked = items[ row ];
+			if ( picked.kind == "sub_back" )
+			{
+				sub_weapon = undefined;
+				items = self tab_items( all, tab );
+				menu_send( a, items, "", tab );
+				continue;
+			}
+			if ( a == 0 && !isdefined( sub_weapon ) && picked.kind == "weapon" && isdefined( self owned_version( picked.weapon ) ) )
+			{
+				sub_weapon = picked;
+				items = self weapon_submenu( all, sub_weapon );
+				menu_send( a, items, "Upgrades & ammo for " + sub_weapon.name, tab );
+				continue;
+			}
+			result = buy( picked );
+			if ( isdefined( sub_weapon ) )
+				items = self weapon_submenu( all, sub_weapon );
+			else if ( tab >= 0 )
 				items = self tab_items( all, tab ); // the gun in hand may have changed
 			menu_send( a, items, result, tab );
 		}
@@ -432,6 +446,32 @@ open_menu( crate )
 	self closemenu();
 	logstring( "armclose" );
 	close_menu();
+}
+
+// MW3 per-weapon submenu: Refill Ammo, all upgrades for that specific weapon, and Back
+weapon_submenu( all, gun )
+{
+	view = [];
+	ammo = spawnstruct();
+	ammo.kind = "weapon_ammo";
+	ammo.weapon = gun.weapon;
+	ammo.name = "Refill Ammo (" + gun.name + ")";
+	ammo.cost = 750;
+	ammo.rank = 0;
+	ammo.icon = "compass_objpoint_ammo";
+	view[ view.size ] = ammo;
+	for ( i = 0; i < all.size; i++ )
+		if ( all[ i ].kind == "attach" && all[ i ].base == gun.weapon )
+			view[ view.size ] = all[ i ];
+	back = spawnstruct();
+	back.kind = "sub_back";
+	back.weapon = "sub_back";
+	back.name = "< Back to Weapons";
+	back.cost = 0;
+	back.rank = 0;
+	back.icon = "surv_mm_weapons";
+	view[ view.size ] = back;
+	return view;
 }
 
 // the rows and the header for the d3d9.dll's armory menu
@@ -466,6 +506,9 @@ item_text( it )
 	{
 		case "weapon":
 			return "Buy it, or buy its ammo when owned ($750)";
+		case "weapon_ammo":
+			p givemaxammo( p owned_version( it.weapon ) );
+			return "Ammo refilled";
 		case "attach":
 			return "Mount it on the gun in hand (replaces its attachment)";
 		case "ammo":
@@ -511,6 +554,8 @@ item_text( it )
 
 item_state( it )
 {
+	if ( it.kind == "sub_back" )
+		return "BACK";
 	if ( self.surv_rank < it.rank )
 		return "RANK " + ( it.rank + 1 );
 	if ( it.kind == "weapon" && isdefined( self owned_version( it.weapon ) ) )
@@ -568,8 +613,8 @@ buy( it )
 			return "Already " + tolower( state );
 		return "Requires rank " + ( it.rank + 1 );
 	}
-	if ( it.kind == "attach" && ( !isdefined( p.surv_menu_weapon ) || !isdefined( weapon_base( p.surv_menu_weapon ) ) || weapon_base( p.surv_menu_weapon ) != it.base || !p hasweapon( p.surv_menu_weapon ) ) )
-		return "Hold the gun to upgrade";
+	if ( it.kind == "attach" && !isdefined( p owned_version( it.base ) ) )
+		return "Buy the base weapon first";
 	if ( p.surv_cash < cost )
 	{
 		maps\_cod4mod_survival::log_line( "buy " + it.weapon + " refused: cash " + p.surv_cash + " < " + cost );
@@ -588,6 +633,9 @@ buy( it )
 			}
 			give_gun( it.weapon );
 			return "Bought " + it.name;
+		case "weapon_ammo":
+			p givemaxammo( p owned_version( it.weapon ) );
+			return "Ammo refilled";
 		case "attach":
 			attach( it );
 			return it.name + " mounted";
@@ -715,7 +763,9 @@ perk_fastreload_think()
 attach( it )
 {
 	p = level.player;
-	old = p.surv_menu_weapon;
+	old = p owned_version( it.base );
+	if ( !isdefined( old ) )
+		return;
 	clip = p getweaponammoclip( old );
 	stock = p getweaponammostock( old );
 	p takeweapon( old );

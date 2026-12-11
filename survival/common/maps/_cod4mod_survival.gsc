@@ -433,8 +433,8 @@ armor_think()
 		before = self.surv_last_health;
 		engine = amount;
 		mapped = false;
-		is_nade = isdefined( type ) && ( type == "MOD_GRENADE" || type == "MOD_GRENADE_SPLASH" );
-		lethal_nade = is_nade && ( ( isdefined( attacker ) && attacker == self ) || amount >= 150 );
+		is_nade = isdefined( type ) && ( type == "MOD_GRENADE" || type == "MOD_GRENADE_SPLASH" || type == "MOD_EXPLOSIVE" );
+		is_self_expl = ( isdefined( type ) && type == "MOD_SUICIDE" ) || ( is_nade && ( ( isdefined( attacker ) && attacker == self ) || self isthrowinggrenade() || amount >= 85 ) );
 		if ( isdefined( attacker ) && isai( attacker ) && isdefined( attacker.weapon ) && ( type == "MOD_RIFLE_BULLET" || type == "MOD_PISTOL_BULLET" ) )
 		{
 			mw3 = mw3_hit( attacker.weapon, distance( attacker.origin, self.origin ) );
@@ -446,7 +446,7 @@ armor_think()
 			}
 		}
 		loss = amount;
-		if ( lethal_nade )
+		if ( is_self_expl )
 			loss = self.maxhealth;
 		else if ( self.surv_armor > 0 )
 		{
@@ -488,7 +488,7 @@ armor_think()
 				self.surv_dit_end = gettime() + 3000;
 				log_line( "death invulnerable for 3 s" );
 			}
-			if ( gettime() < self.surv_dit_end && type != "MOD_SUICIDE" && !lethal_nade )
+			if ( gettime() < self.surv_dit_end && type != "MOD_SUICIDE" && !is_self_expl )
 			{
 				left = 2;
 				self set_health( 2 );
@@ -837,7 +837,7 @@ wave_reward( wave )
 		total += parts[ i ];
 	give_xp( total, "wave" );
 	save_progress();
-	p playlocalsound( "mp_level_up" );
+	p playlocalsound( "ui_pulse_text_delete" );
 	log_line( "wave " + wave + " reward " + total + " time " + time + " kills " + p.surv_wave_kills + " acc " + acc + " damage " + p.surv_wave_damage );
 	log_line( "wave bonus table starts at " + gettime() );
 	wait 0.3; // MW3's list ticks in fast: the whole table in about a second, a short hold, then a fade
@@ -959,6 +959,8 @@ game_over()
 	if ( p.surv_shots > 0 )
 		acc = int( min( 100, 100 * p.surv_hits / p.surv_shots ) );
 	hud_hide();
+	musicstop( 0.5 );
+	ambientstop( 0.5 );
 	p playlocalsound( "ui_pulse_text_delete" );
 
 	elems = [];
@@ -1000,7 +1002,7 @@ game_over()
 	elems[ elems.size ] = ntxt;
 	wait 0.45;
 	if ( waves > best )
-		p playlocalsound( "mp_level_up" );
+		p playlocalsound( "ui_pulse_text_type" );
 	// two columns, as MW3's summary: performance and rewards
 	sections = [];
 	sections[ 0 ] = strtok( "Kills,Headshots,Accuracy (percent),Damage taken,Time (seconds)", "," );
@@ -1229,27 +1231,18 @@ minimap_dots()
 				s += minimap_world( "a" + i, level.surv_armories[ i ].origin ); // always, locked ones too (on the edge when far)
 		if ( isdefined( level.surv_heli_list ) )
 			for ( i = 0; i < level.surv_heli_list.size; i++ )
-				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
-					s += minimap_world( "h", level.surv_heli_list[ i ].origin );
+			{
+				h = level.surv_heli_list[ i ];
+				if ( isdefined( h ) && h.health > 0 && !isdefined( h.surv_dead ) )
+					s += minimap_world( "h", h.origin );
+			}
 		ai = maps\_cod4mod_survival_ai::alive_enemies();
-		eye = p geteye();
 		shown = 0;
 		for ( i = 0; i < ai.size; i++ )
 		{
 			e = ai[ i ];
-			// on the map for 3 s after firing, within 1600 units, in sight within 3000, or when 6 or fewer remain
-			dist = distance( e.origin, p.origin );
-			if ( ai.size <= 6 || dist < 1600 )
-				e.surv_mm_seen = gettime();
-			else if ( isdefined( e.a ) && isdefined( e.a.lastShootTime ) && gettime() - e.a.lastShootTime < 1500 )
-				e.surv_mm_seen = gettime();
-			else if ( dist < 3000 && ( i + tick ) % 3 == 0 && sighttracepassed( eye, e.origin + ( 0, 0, 48 ), false, e ) )
-				e.surv_mm_seen = gettime();
-			if ( isdefined( e.surv_mm_seen ) && gettime() - e.surv_mm_seen < 3000 )
-			{
-				s += minimap_world( "d", e.origin );
-				shown++;
-			}
+			s += minimap_world( "d", e.origin );
+			shown++;
 		}
 		tick++;
 		if ( tick % 30 == 0 )
@@ -1270,8 +1263,16 @@ last_enemies()
 		wait 0.05;
 		s = "mml";
 		for ( i = 0; isdefined( level.surv_armories ) && i < level.surv_armories.size; i++ )
-			if ( level.surv_armories[ i ].surv_way.alpha > 0 )
-				s += world_point( level.surv_armories[ i ].origin + ( 0, 0, 64 ) );
+		{
+			c = level.surv_armories[ i ];
+			if ( isdefined( c.surv_way_show ) && c.surv_way_show )
+			{
+				open = 0;
+				if ( isdefined( c.surv_open ) && c.surv_open )
+					open = 1;
+				s += " " + i + " " + open + world_point( c.origin + ( 0, 0, 58 ) );
+			}
+		}
 		logstring( s );
 	}
 }
@@ -1501,13 +1502,13 @@ intro()
 	level notify( "starting final intro screen fadeout" );
 	wait 0.05;
 	level notify( "controls_active" );
-	wait 0.05;
-	flag_set( "introscreen_complete" );
-	wait 1.35; // the fade (1.5 s from its start) is over
 	level.player freezecontrols( false );
 	level.surv_intro_done = true;
 	level notify( "surv_intro_done" );
 	log_line( "intro unfreeze at " + gettime() + " pos " + level.player.origin );
+	wait 0.05;
+	flag_set( "introscreen_complete" );
+	wait 1.35; // let the fade (1.5 s from its start) finish before destroying the HUD elements
 	black destroy();
 	title destroy();
 	line destroy();

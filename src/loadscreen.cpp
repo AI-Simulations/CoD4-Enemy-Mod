@@ -27,7 +27,7 @@ struct Font { const char* name; int pixelHeight, glyphCount; Material* material;
 static_assert(sizeof(GfxImage) == 36 && sizeof(Material) == 72 && sizeof(Glyph) == 24);
 constexpr int kMaterial = 4, kFont = 0x13;
 
-struct Assets { IDirect3DTexture9* picture[kSurvivalMapCount]{}; const Font* title = nullptr; const Font* text = nullptr; } assets;
+struct Assets { IDirect3DTexture9* picture[kSurvivalMapCount]{}; IDirect3DTexture9* armoryTex[3]{}; const Font* title = nullptr; const Font* text = nullptr; } assets;
 volatile bool assetsReady;
 
 IDirect3DTexture9* texture(const Material* m, const char* image) {
@@ -226,24 +226,36 @@ void drawLoading(IDirect3DDevice9* d) {
     }
 }
 
-// Survival's 3D icons (engine waypoints) get their distance under them, MW3 style ("42 m"): the script names the points
-// ("mml x y z ...", 20 times a second: open armories, the last enemies), the DLL projects them every frame from the view
-// (cg.refdef 0x720078: x, y, width, height, tanHalfFovX, tanHalfFovY, vieworg, viewaxis forward, left, up).
-struct Label { float p[3]; };
-Label labels[8];
-volatile int labelCount;
+// Survival's 3D armory icons + distance, MW3 style: rendered in a single D3D9 pass from cg.refdef (zero lag/vibration).
+// Script sends "mml <kind> <open> <x> <y> <z> ..." into a double buffer for atomic, flicker-free rendering.
+struct Label { int kind, open; float p[3]; };
+Label labelBuf[2][8];
+int labelCountBuf[2];
+volatile LONG labelIdx;
 volatile DWORD labelTime;
 void survivalLabels(const char* s) {
-    int n = 0, used;
+    const LONG next = 1 - labelIdx;
+    int n = 0, used, kind, open;
     float x, y, z;
-    for (s += 3; n < 8 && sscanf_s(s, " %f %f %f%n", &x, &y, &z, &used) == 3; s += used) labels[n++] = {{x, y, z}};
-    labelCount = n;
+    for (s += 3; n < 8 && sscanf_s(s, " %d %d %f %f %f%n", &kind, &open, &x, &y, &z, &used) == 5; s += used)
+        labelBuf[next][n++] = {kind, open, {x, y, z}};
+    labelCountBuf[next] = n;
+    InterlockedExchange(&labelIdx, next);
     labelTime = GetTickCount();
 }
+void ensureArmoryTextures() {
+    static const char* const kMat[3] = {"surv_mm_weapons", "surv_mm_equipment", "compass_objpoint_airstrike"};
+    static const char* const kImg[3] = {"hud_m4carbine", "grenadeicon", "compass_objpoint_airstrike"};
+    for (int i = 0; i < 3; ++i)
+        if (!assets.armoryTex[i])
+            assets.armoryTex[i] = texture(static_cast<const Material*>(gameAsset(kMaterial, kMat[i])), kImg[i]);
+}
 void drawLabels(IDirect3DDevice9* d) {
-    const int n = labelCount;
-    if (n <= 0 || GetTickCount() - labelTime > 300 || !assets.text || loading) return; // stale: the level ended or paused
+    const LONG cur = labelIdx;
+    const int n = labelCountBuf[cur];
+    if (n <= 0 || GetTickCount() - labelTime > 1500 || !assets.text || loading) return; // stale: the level ended or paused
     if (gameDvar("cl_paused") == "1") return;
+    ensureArmoryTextures();
     const char* rd = reinterpret_cast<const char*>(0x720078);
     const int vw = *reinterpret_cast<const int*>(rd + 8), vh = *reinterpret_cast<const int*>(rd + 12);
     const float tx = *reinterpret_cast<const float*>(rd + 16), ty = *reinterpret_cast<const float*>(rd + 20);
@@ -252,16 +264,34 @@ void drawLabels(IDirect3DDevice9* d) {
     if (vw <= 0 || vh <= 0 || tx <= 0 || ty <= 0) return;
     Overlay o(d);
     if (!o.ok) return;
-    const float sx = o.W / vw, sy = o.H / vh, s = o.H / 480.0f, scale = 11.0f / assets.text->pixelHeight * s;
+    const float sx = o.W / vw, sy = o.H / vh, s = o.H / 480.0f, scale = 10.5f / assets.text->pixelHeight * s;
+    static const float kAccent[3][3] = {{1.0f, 0.85f, 0.30f}, {0.45f, 0.98f, 0.55f}, {0.45f, 0.82f, 1.0f}};
     for (int i = 0; i < n; ++i) {
-        const float v[3] = {labels[i].p[0] - org[0], labels[i].p[1] - org[1], labels[i].p[2] - org[2]};
+        const Label& lb = labelBuf[cur][i];
+        const float v[3] = {lb.p[0] - org[0], lb.p[1] - org[1], lb.p[2] - org[2]};
         const float fwd = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
         if (fwd < 4) continue; // behind
         const float left = v[0] * ax[3] + v[1] * ax[4] + v[2] * ax[5], up = v[0] * ax[6] + v[1] * ax[7] + v[2] * ax[8];
         const float px = (vw / 2.0f) * (1 - left / fwd / tx) * sx, py = (vh / 2.0f) * (1 - up / fwd / ty) * sy;
+        const int kind = lb.kind >= 0 && lb.kind < 3 ? lb.kind : 0;
+        const float bw = (kind == 0 ? 30.0f : 22.0f) * s, bh = 20.0f * s, bd = (std::max)(1.0f, 1.5f * s);
+        const float bx = px - bw * 0.5f, by = py - bh * 0.5f;
+        const float alpha = lb.open ? 0.88f : 0.60f;
+        const D3DCOLOR bg = rgba(0.05f, 0.07f, 0.10f, alpha);
+        const D3DCOLOR edge = lb.open ? rgba(kAccent[kind][0], kAccent[kind][1], kAccent[kind][2], 0.95f) : rgba(0.48f, 0.52f, 0.58f, 0.75f);
+        solid(d);
+        quad(d, bx - bd, by - bd, bw + bd * 2, bh + bd * 2, edge, edge);
+        quad(d, bx, by, bw, bh, bg, bg);
+        if (IDirect3DTexture9* tex = assets.armoryTex[kind]) {
+            const float iw = (kind == 0 ? 24.0f : 15.0f) * s, ih = (kind == 0 ? 12.0f : 15.0f) * s;
+            const D3DCOLOR ic = lb.open ? rgba(1.0f, 1.0f, 1.0f, 0.98f) : rgba(0.62f, 0.65f, 0.70f, 0.85f);
+            textured(d, tex, false);
+            quad(d, px - iw * 0.5f, py - ih * 0.5f, iw, ih, ic, ic);
+        }
         const int meters = static_cast<int>(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 0.0254f + 0.5f);
         const std::string t = std::to_string(meters) + " m";
-        text(d, assets.text, t, px - textWidth(assets.text, t, scale) / 2, py + 14 * s, scale, rgba(1, 1, 1, 0.9f));
+        const D3DCOLOR tc = lb.open ? rgba(1.0f, 1.0f, 1.0f, 0.95f) : rgba(0.75f, 0.78f, 0.82f, 0.80f);
+        text(d, assets.text, t, px - textWidth(assets.text, t, scale) / 2, py + bh * 0.5f + 11.0f * s, scale, tc, true);
     }
 }
 

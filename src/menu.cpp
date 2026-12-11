@@ -414,9 +414,11 @@ void survivalCompass(bool on) {
     ui::Item* player = c.list.back();
     c.list.pop_back();
     struct Marker { const char* material; float w, h, r, g, b; int count; };
-    // the armories by type: weapons (a rifle), equipment (a grenade), air support (a jet)
-    for (const Marker& k : {Marker{"white", 4, 4, 1, 0.15f, 0.1f, 24}, Marker{"surv_mm_weapons", 16, 8, 1, 1, 1, 1}, Marker{"surv_mm_equipment", 11, 11, 1, 1, 1, 1},
-             Marker{"compass_objpoint_airstrike", 12, 12, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 16, 1, 1, 1, 3}}) {
+    // the armories by type: dark contrast backing tiles (24..26) then MW3-tinted icons (27..29), plus enemies (0..23) and helis (30..32)
+    for (const Marker& k : {Marker{"white", 4, 4, 1, 0.15f, 0.1f, 24},
+             Marker{"white", 19, 12, 0.05f, 0.07f, 0.10f, 1}, Marker{"white", 15, 15, 0.05f, 0.07f, 0.10f, 1}, Marker{"white", 15, 15, 0.05f, 0.07f, 0.10f, 1},
+             Marker{"surv_mm_weapons", 16, 8, 1.0f, 0.86f, 0.30f, 1}, Marker{"surv_mm_equipment", 11, 11, 0.45f, 1.0f, 0.55f, 1},
+             Marker{"compass_objpoint_airstrike", 12, 12, 0.45f, 0.82f, 1.0f, 1}, Marker{"compass_objpoint_helicopter", 16, 16, 1, 1, 1, 3}}) {
         void* mat = material(k.material);
         for (int n = 0; n < k.count; ++n) {
             c.own.push_back(*like);
@@ -662,14 +664,20 @@ void survivalArmory(const char* s) {
     m->onClose = "\"execnow\" \"set cod4mod_surv_buy close\" ; ";
     m->onEsc = "\"close\" \"pausedmenu\" ; ";
 }
-// Native aspect ratio (width / height) of CoD4 HUD/armory icons: 1:1 for square icons/pistols/grenades, 2:1 for long guns.
-static float iconRatio(const std::string& name) {
-    if (name.empty()) return 1.0f;
-    for (const char* sq : {"compass_objpoint_", "specialty_", "hud_us_", "surv_way_equipment", "surv_way_air",
-                           "grenade", "flash", "smoke", "claymore", "c4", "pistol", "beretta", "m9", "colt45", "usp", "desert_eagle", "deagle", "ammo", "armor", "revive"}) {
-        if (name.find(sq) != std::string::npos) return 1.0f;
-    }
-    return 2.0f;
+// Exact native aspect ratio and dimensions of a CoD4 Material's first GfxImage (iw3sp 1.7: Material+68 -> TextureDef*, TextureDef+8 -> GfxImage*, GfxImage+24/26 -> width/height).
+static float materialAspect(void* mat, int& outW, int& outH) {
+    outW = 128, outH = 64;
+    if (!mat || IsBadReadPtr(mat, 72)) return 1.0f;
+    const char* m = static_cast<const char*>(mat);
+    const char* tex = *reinterpret_cast<const char* const*>(m + 68);
+    if (!tex || IsBadReadPtr(tex, 12)) return 1.0f;
+    const char* img = *reinterpret_cast<const char* const*>(tex + 8);
+    if (!img || IsBadReadPtr(img, 36)) return 1.0f;
+    const int w = *reinterpret_cast<const unsigned short*>(img + 24);
+    const int h = *reinterpret_cast<const unsigned short*>(img + 26);
+    if (w <= 0 || h <= 0) return 1.0f;
+    outW = w, outH = h;
+    return static_cast<float>(w) / static_cast<float>(h);
 }
 
 // per frame: the highlighted row fills the panel
@@ -690,10 +698,14 @@ static void armoryFrame() {
         const int sw = *reinterpret_cast<const int*>(0x720080), sh = *reinterpret_cast<const int*>(0x720084);
         float ws = (sw > 0 && sh > 0) ? (4.0f / 3.0f) / (static_cast<float>(sw) / static_cast<float>(sh)) : 1.0f;
         if (ws < 0.5f) ws = 0.5f; else if (ws > 1.2f) ws = 1.2f;
+        int texW = 128, texH = 64;
+        const float nativeRatio = materialAspect(armory.pic->window.background, texW, texH);
         const float boxX = 102.0f, boxY = (armory.tabs.empty() ? 94.0f : 118.0f) + 10.0f, boxW = 192.0f, boxH = 88.0f;
-        const float ratio = iconRatio(d.icon) * ws;
-        float w = boxW, h = w / ratio;
-        if (h > boxH) { h = boxH; w = h * ratio; }
+        const float maxW = (std::min)(156.0f, static_cast<float>(texW) * 1.75f * ws);
+        const float maxH = (std::min)(74.0f, static_cast<float>(texH) * 1.75f);
+        const float ratio = nativeRatio * ws;
+        float w = maxW, h = w / ratio;
+        if (h > maxH) { h = maxH; w = h * ratio; }
         const float x = boxX + (boxW - w) * 0.5f, y = boxY + (boxH - h) * 0.5f;
         armory.pic->window.rect.x = armory.pic->window.rectClient.x = x;
         armory.pic->window.rect.y = armory.pic->window.rectClient.y = y;
@@ -718,8 +730,9 @@ static void armoryFrame() {
 // (cg.refdef: vieworg 0x720090, viewaxis 0x72009C), so they follow each turn and step at once. The script names them 10
 // times a second, which is often enough for what moves on its own (enemies, helicopters).
 struct WorldMark { int at; float x, y; };
-static WorldMark worldMarks[30];
-static volatile int worldCount = -1; // -1: the script places the markers itself ("mm")
+static WorldMark worldBuf[2][33];
+static int worldCountBuf[2] = {-1, -1};
+static volatile LONG worldIdx;
 static void placeMarker(int at, float x, float y) {
     ui::Window& w = compass->markers[at]->window;
     w.rect.x = w.rectClient.x = 57 + x - w.rect.w / 2; // the map part is 102 x 102 at 6, 18 in the menu
@@ -730,15 +743,15 @@ static int turnFrames = -1;
 static DWORD turnTime;
 static float turnX, turnY;
 void survivalTurnMark() {
-    if (!compass || compass->markers.size() != 30) return;
-    turnX = compass->markers[26]->window.rect.x, turnY = compass->markers[26]->window.rect.y, turnTime = GetTickCount(), turnFrames = 0;
+    if (!compass || compass->markers.size() != 33) return;
+    turnX = compass->markers[29]->window.rect.x, turnY = compass->markers[29]->window.rect.y, turnTime = GetTickCount(), turnFrames = 0;
 }
 #endif
 void survivalFrame() {
     armoryFrame();
     const float* org = reinterpret_cast<const float*>(0x720090);  // cg.refdef.vieworg
     const float* axis = reinterpret_cast<const float*>(0x72009C); // cg.refdef.viewaxis[0], forward
-    if (!compass || compass->markers.size() != 30) return;
+    if (!compass || compass->markers.size() != 33) return;
     const float flat = sqrtf(axis[0] * axis[0] + axis[1] * axis[1]);
 #ifdef COD4MOD_TEST
     if (turnFrames >= 0) { // test: frames and ms from the script's turn ("mmturn") until armory 2's marker moves
@@ -746,7 +759,7 @@ void survivalFrame() {
         static int viewFrame;
         if (turnFrames == 0) viewX = axis[0], viewY = axis[1], viewFrame = -1;
         else if (viewFrame < 0 && axis[0] * viewX + axis[1] * viewY < 0.7f) viewFrame = turnFrames; // the view itself turned
-        const ui::Window& a2 = compass->markers[26]->window;
+        const ui::Window& a2 = compass->markers[29]->window;
         if (fabsf(a2.rect.x - turnX) > 4 || fabsf(a2.rect.y - turnY) > 4) {
             modLog("[test] minimap followed the turn after " + std::to_string(turnFrames) + " frames, " + std::to_string(GetTickCount() - turnTime) +
                    " ms; the view turned at frame " + std::to_string(viewFrame) + "\n");
@@ -754,7 +767,8 @@ void survivalFrame() {
         } else if (++turnFrames > 300) modLog("[test] minimap did not follow the turn\n"), turnFrames = -1;
     }
 #endif
-    const int n = worldCount;
+    const LONG cur = worldIdx;
+    const int n = worldCountBuf[cur];
     if (n < 0 || flat < 0.01f) return;
     static const char* range = nullptr; // compassMaxRange's dvar_t (value at +0xC), found once by name (Dvar_FindVar)
     if (!range) range = reinterpret_cast<const char* (*)(const char*)>(0x587B00)("compassMaxRange");
@@ -762,14 +776,14 @@ void survivalFrame() {
     const float fx = axis[0] / flat, fy = axis[1] / flat, scale = 102.0f / r;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
     for (int k = 0; k < n; ++k) {
-        const float dx = worldMarks[k].x - org[0], dy = worldMarks[k].y - org[1];
+        const WorldMark& m = worldBuf[cur][k];
+        const float dx = m.x - org[0], dy = m.y - org[1];
         float x = (dx * fy - dy * fx) * scale, y = -(dx * fx + dy * fy) * scale;
         const float edge = fmaxf(fabsf(x), fabsf(y));
-        if (edge > 47) {
-            if (worldMarks[k].at < 24) continue; // enemy dots only inside the minimap's area
-            x = x * 47 / edge, y = y * 47 / edge; // armories and helicopters stay on the edge
-        }
-        placeMarker(worldMarks[k].at, x, y);
+        if (edge > 47)
+            x = x * 47 / edge, y = y * 47 / edge; // all markers (including far remaining enemies) stay clamped to the edge
+        placeMarker(m.at, x, y);
+        if (m.at >= 27 && m.at <= 29) placeMarker(m.at - 3, x, y); // dark backing tile behind each armory icon
     }
 #ifdef COD4MOD_TEST
     static DWORD lastLog;
@@ -777,8 +791,8 @@ void survivalFrame() {
         lastLog = GetTickCount();
         std::string s = "[test] minimap r " + std::to_string(r) + " marks " + std::to_string(n) + ":";
         for (int k = 0; k < n; ++k) {
-            const ui::Window& w = compass->markers[worldMarks[k].at]->window;
-            s += " " + std::to_string(worldMarks[k].at) + "@" + std::to_string(static_cast<int>(w.rect.x)) + "," + std::to_string(static_cast<int>(w.rect.y)) +
+            const ui::Window& w = compass->markers[worldBuf[cur][k].at]->window;
+            s += " " + std::to_string(worldBuf[cur][k].at) + "@" + std::to_string(static_cast<int>(w.rect.x)) + "," + std::to_string(static_cast<int>(w.rect.y)) +
                  (w.background ? "" : "(no material)");
         }
         modLog(s + "\n");
@@ -786,22 +800,24 @@ void survivalFrame() {
 #endif
 }
 void survivalMarkers(const char* s) {
-    if (!compass || compass->markers.size() != 30) return;
+    if (!compass || compass->markers.size() != 33) return;
     if (!strncmp(s, "mmw", 3)) {
+        const LONG next = 1 - worldIdx;
         int dots = 0, helis = 0, n = 0, used;
         char kind[4];
         float x, y;
         for (s += 3; n < 30 && sscanf_s(s, " %3s %f %f%n", kind, static_cast<unsigned>(sizeof kind), &x, &y, &used) == 3; s += used) {
             int at = -1;
             if (kind[0] == 'd' && dots < 24) at = dots++;
-            else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 24 + kind[1] - '0';
-            else if (kind[0] == 'h' && helis < 3) at = 27 + helis++;
-            if (at >= 0) worldMarks[n++] = {at, x, y};
+            else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 27 + kind[1] - '0';
+            else if (kind[0] == 'h' && helis < 3) at = 30 + helis++;
+            if (at >= 0) worldBuf[next][n++] = {at, x, y};
         }
-        worldCount = n;
+        worldCountBuf[next] = n;
+        InterlockedExchange(&worldIdx, next);
         return;
     }
-    worldCount = -1;
+    worldCountBuf[worldIdx] = -1;
     for (ui::Item* i : compass->markers) i->window.rect.x = i->window.rectClient.x = -1000;
     int dots = 0, helis = 0;
     char kind[4];
@@ -810,12 +826,11 @@ void survivalMarkers(const char* s) {
     for (s += 2; sscanf_s(s, " %3s %f %f%n", kind, static_cast<unsigned>(sizeof kind), &x, &y, &used) == 3; s += used) {
         int at = -1;
         if (kind[0] == 'd' && dots < 24) at = dots++;
-        else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 24 + kind[1] - '0';
-        else if (kind[0] == 'h' && helis < 3) at = 27 + helis++;
+        else if (kind[0] == 'a' && kind[1] >= '0' && kind[1] <= '2') at = 27 + kind[1] - '0';
+        else if (kind[0] == 'h' && helis < 3) at = 30 + helis++;
         if (at < 0) continue;
-        ui::Window& w = compass->markers[at]->window;
-        w.rect.x = w.rectClient.x = 57 + x - w.rect.w / 2; // the map part is 102 x 102 at 6, 18 in the menu
-        w.rect.y = w.rectClient.y = 69 + y - w.rect.h / 2;
+        placeMarker(at, x, y);
+        if (at >= 27 && at <= 29) placeMarker(at - 3, x, y);
     }
 }
 namespace {

@@ -667,7 +667,7 @@ heli_gun()
 heli_damage()
 {
 	info = level.surv_types[ "chopper" ];
-	hp = int( 1500 * ( 1 + level.surv_repeated * 0.1 ) );
+	hp = int( 5250 * ( 1 + level.surv_repeated * 0.1 ) );
 	killer = undefined;
 	for ( ;; )
 	{
@@ -686,6 +686,7 @@ heli_damage()
 			break;
 		}
 	}
+	self.surv_dead = true;
 	self notify( "surv_heli_down" );
 	level.surv_helis--;
 	enemy_lost();
@@ -702,10 +703,38 @@ heli_damage()
 			xp = info.xp;
 		maps\_cod4mod_survival::give_xp( xp, "kill" );
 	}
+	self thread heli_crash();
+}
+
+heli_crash()
+{
+	if ( !isdefined( self ) )
+		return;
 	playfx( level.surv_fx, self.origin );
-	if ( !isdefined( killer ) )
-		killer = level.player;
-	self dodamage( self.health + 1000, self.origin, killer );
+	thread maps\_cod4mod_survival_armory::boom_sound( self.origin );
+	self clearlookatent();
+	self setspeed( 90, 45, 45 );
+	self setyawspeed( 180, 90, 90 );
+	trace = bullettrace( self.origin, self.origin - ( 0, 0, 2000 ), false, self );
+	crash_pos = self.origin - ( 0, 0, 600 );
+	if ( trace[ "fraction" ] < 1 )
+		crash_pos = trace[ "position" ] + ( 0, 0, 40 );
+	self setvehgoalpos( crash_pos, 0 );
+	for ( t = 0; t < 2.4; t += 0.4 )
+	{
+		if ( !isdefined( self ) )
+			return;
+		playfx( level.surv_fx_small, self.origin );
+		if ( distance( self.origin, crash_pos ) < 120 )
+			break;
+		wait 0.4;
+	}
+	if ( !isdefined( self ) )
+		return;
+	playfx( level.surv_fx, self.origin );
+	thread maps\_cod4mod_survival_armory::boom_sound( self.origin );
+	earthquake( 0.5, 0.8, self.origin, 1600 );
+	self delete();
 }
 
 kind_of( type )
@@ -800,6 +829,8 @@ setup_enemy( type )
 			self.grenadeammo = 0;
 		self.ignoresuppression = true;
 		self.suppressionwait = 0;
+		if ( isdefined( self.secondaryweapon ) && ( self.secondaryweapon == "gp25" || self.secondaryweapon == "m203" || self.secondaryweapon == "m203_m4" ) )
+			self.secondaryweapon = "none";
 		self thread sight_fire_guard();
 	}
 	if ( issubstr( type, "jug" ) )
@@ -898,6 +929,11 @@ enemy_hits()
 enemy_death()
 {
 	self waittill( "death", attacker, type );
+	pos = undefined;
+	if ( isdefined( self ) )
+		pos = self.origin;
+	if ( isdefined( pos ) )
+		level thread clean_bad_drops( pos );
 	if ( isdefined( self ) && isdefined( self.surv_leader ) )
 		level.surv_leader_lost = true;
 	enemy_lost();
@@ -925,6 +961,20 @@ enemy_death()
 		xp += 50;
 	}
 	maps\_cod4mod_survival::give_xp( xp, "kill" );
+}
+
+clean_bad_drops( pos )
+{
+	waittillframeend;
+	wait 0.1;
+	bad = strtok( "weapon_gp25 weapon_m203 weapon_m203_m4 weapon_defaultweapon", " " );
+	for ( i = 0; i < bad.size; i++ )
+	{
+		ents = getentarray( bad[ i ], "classname" );
+		for ( j = 0; j < ents.size; j++ )
+			if ( isdefined( ents[ j ] ) && distance( ents[ j ].origin, pos ) < 128 )
+				ents[ j ] delete();
+	}
 }
 
 // MW3 martyrdom: a live grenade drops where the soldier dies
@@ -1016,6 +1066,17 @@ stop_all()
 		ai[ i ].ignoreall = true;
 		ai[ i ] setgoalpos( ai[ i ].origin );
 	}
+	if ( isdefined( level.surv_heli_list ) )
+		for ( i = 0; i < level.surv_heli_list.size; i++ )
+		{
+			h = level.surv_heli_list[ i ];
+			if ( isdefined( h ) )
+			{
+				h.surv_dead = true;
+				h notify( "surv_heli_down" );
+				h delete();
+			}
+		}
 }
 
 kill_all()
