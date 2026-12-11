@@ -234,21 +234,27 @@ HRESULT WINAPI onSwap(IDirect3DSwapChain9* chain, const RECT* a, const RECT* b, 
     }
     return swapOriginal(chain, a, b, w, g, fl);
 }
+// Swaps the entry in the object's table. Code patches on Present do not last: RivaTuner (RTSS) writes its own over them
+// after the first frame (seen in the MW3 mod), so the loading screen never showed with native Direct3D 9.
+template <class T> void hookSlot(void* object, int slot, T* replacement, T** original) {
+    void** entry = *static_cast<void***>(object) + slot;
+    DWORD old;
+    if (*entry == reinterpret_cast<void*>(replacement) || !VirtualProtect(entry, sizeof *entry, PAGE_READWRITE, &old)) return;
+    *original = reinterpret_cast<T*>(*entry);
+    *entry = reinterpret_cast<void*>(replacement);
+    VirtualProtect(entry, sizeof *entry, old, &old);
+}
 HRESULT(WINAPI* createOriginal)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
 HRESULT WINAPI onCreate(IDirect3D9* self, UINT a, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
     const HRESULT r = createOriginal(self, a, ty, w, fl, p, out);
 #ifdef COD4MOD_TEST
     if (w) testWindow(w);
 #endif
-    if (SUCCEEDED(r) && *out && !presentOriginal) {
-        void** vt = *reinterpret_cast<void***>(*out);
-        MH_CreateHook(vt[17], reinterpret_cast<void*>(onPresent), reinterpret_cast<void**>(&presentOriginal));
-        MH_EnableHook(vt[17]);
+    if (SUCCEEDED(r) && *out) { // every device (a video restart makes a new one); hookSlot skips a table already patched
+        hookSlot(*out, 17, &onPresent, &presentOriginal);
         IDirect3DSwapChain9* chain = nullptr;
         if (SUCCEEDED((*out)->GetSwapChain(0, &chain))) {
-            void** st = *reinterpret_cast<void***>(chain);
-            MH_CreateHook(st[3], reinterpret_cast<void*>(onSwap), reinterpret_cast<void**>(&swapOriginal));
-            MH_EnableHook(st[3]);
+            hookSlot(chain, 3, &onSwap, &swapOriginal);
             chain->Release();
         }
         modLog("[mod] device hooked\n");
@@ -259,8 +265,7 @@ HRESULT WINAPI onCreate(IDirect3D9* self, UINT a, D3DDEVTYPE ty, HWND w, DWORD f
 
 void deviceCreated(void* d3d) {
     if (!d3d || createOriginal) return;
-    void** vt = *static_cast<void***>(d3d);
-    MH_CreateHook(vt[16], reinterpret_cast<void*>(onCreate), reinterpret_cast<void**>(&createOriginal));
+    hookSlot(d3d, 16, &onCreate, &createOriginal);
     MH_CreateHookApi(L"kernel32", "ReadFile", reinterpret_cast<void*>(onReadFile), reinterpret_cast<void**>(&readFile));
     MH_CreateHookApi(L"kernel32", "ReadFileEx", reinterpret_cast<void*>(onReadFileEx), reinterpret_cast<void**>(&readFileEx));
     MH_EnableHook(MH_ALL_HOOKS);
