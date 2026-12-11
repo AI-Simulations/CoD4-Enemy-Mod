@@ -754,7 +754,9 @@ intro_wait()
 	// MW3: the first wave waits until the player is ready: he moves, or holds Use away from a crate. No time-out.
 	if ( !isdefined( level.surv_intro_done ) ) // the start banner first (controls frozen meanwhile)
 		level waittill_notify_or_timeout( "surv_intro_done", 8 );
-	hint = big_elem( -186, 1.2, "Move, press F5 or hold [{+activate}] to start", ( 1, 1, 1 ) ); // above the splashes and a promotion's insignia
+	// the hint has its own line under the wave counter (the "ready" line), which the splashes below never reach
+	level.hud[ "ready" ] settext( "Move, press F5 or hold [{+activate}] to start" );
+	level.hud[ "ready" ].alpha = 1;
 	setdvar( "cod4mod_surv_ready", "0" );
 	wait 1;
 	start = level.player.origin;
@@ -775,7 +777,8 @@ intro_wait()
 	if ( getdvar( "cod4mod_surv_cmd" ) == "go" )
 		setdvar( "cod4mod_surv_cmd", "" );
 	log_line( "wave 1 start triggered at " + gettime() + " pos " + level.player.origin );
-	hint destroy();
+	level.hud[ "ready" ].alpha = 0;
+	level.hud[ "ready" ] settext( "Press F5 or hold [{+activate}] to start the next wave" );
 }
 
 // MW3 reward_calculation (solo): time, wave, kills, headshots, accuracy, damage taken; shown as MW3's wave bonus list
@@ -1313,30 +1316,32 @@ splash_think()
 		title = s.title;
 		if ( isdefined( s.value ) )
 			title += " " + s.value;
-		t = big_elem( -118, 2, title, s.color ); // one centred text, the value with it
+		// one slot (one splash at a time, from the queue), from 126 above the middle down: clear of the top lines (wave,
+		// enemies, timer, and the "ready" hint at 74 from the top)
+		t = big_elem( -88, 2, title, s.color ); // one centred text, the value with it
 		v = undefined;
 		l = undefined;
 		u = undefined;
 		icon = undefined;
 		if ( s.line != "" )
-			l = big_elem( -94, 1.2, s.line, ( 1, 1, 1 ) );
+			l = big_elem( -64, 1.2, s.line, ( 1, 1, 1 ) );
 		if ( isdefined( s.sound ) )
 			level.player playlocalsound( s.sound );
 		if ( isdefined( s.icon ) )
 		{
 			// the insignia drops in from twice its size above the title, the texts slide in from below
-			icon = hud_elem( "center", "middle", "center", 0, -156, "default", 1, ( 1, 1, 1 ) );
+			icon = hud_elem( "center", "middle", "center", 0, -126, "default", 1, ( 1, 1, 1 ) );
 			icon.sort = 25;
 			icon.alpha = 0;
 			icon setshader( s.icon, 96, 96 );
 			icon scaleovertime( 0.35, 48, 48 );
 			icon fadeovertime( 0.35 );
 			icon.alpha = 1;
-			t.y = -104;
+			t.y = -74;
 			t moveovertime( 0.3 );
-			t.y = -118;
+			t.y = -88;
 			if ( isdefined( s.unlock ) && s.unlock != "" )
-				u = big_elem( -76, 1.1, s.unlock, ( 0.6, 1, 0.75 ) );
+				u = big_elem( -46, 1.1, s.unlock, ( 0.6, 1, 0.75 ) );
 		}
 		if ( isdefined( u ) )
 		{

@@ -480,6 +480,20 @@ def link_zone(name, mp, ents_text, nodes, links, assets, extra_zones=(), info=No
     open(os.path.join(src, "mp_port.txt"), "w", newline="\n").write("src maps/mp/%s.d3dbsp\ndst %s\nents ents.txt\npaths nodes.bin\n" % (mp, bsp))
     lines = [">game,IW3", ""] + ["%s,%s" % (t, bsp) for t in ("clipmap", "comworld", "gfxworld", "gameworldsp", "mapents")] + ["%s,%s" % a for a in assets]
     open(os.path.join(src, "zone_source", name + ".zone"), "w", newline="\n").write("\n".join(lines) + "\n")
+    import survival
+    for t, n in assets:   # the MP attachment variants with their SP gun's ammo (MP's hold less): a raw copy the Linker takes instead
+        mp_file = os.path.join(PORT, "dump", "common_mp_weap", "weapons", n)
+        gun = next((b for b, stem in survival.MP_STEM.items() for a, _, _, _ in survival.ATTACHMENTS if n == "%s_%s_mp" % (stem, a)), None)
+        sp_file = next((p for p in (os.path.join(PORT, "dump", z + "_weap", "weapons", gun or "") for z in SOURCE_ZONES) if gun and os.path.isfile(p)), None)
+        if t != "weapon" or not sp_file or not os.path.isfile(mp_file): continue
+        sp = open(sp_file, encoding="latin-1").read().split("\\")
+        kv = open(mp_file, encoding="latin-1").read().split("\\")
+        spv = dict(zip(sp[1::2], sp[2::2]))
+        for i in range(1, len(kv) - 1, 2):
+            # the ammo, and the HUD pictures (some of MP's, as hud_icon_g36c_mp, are not in common_mp: the game showed its default)
+            if (kv[i] in ("maxAmmo", "startAmmo", "clipSize") or kv[i].endswith("Icon")) and kv[i] in spv: kv[i + 1] = spv[kv[i]]
+        os.makedirs(os.path.join(src, "weapons"), exist_ok=True)
+        open(os.path.join(src, "weapons", n), "w", encoding="latin-1", newline="").write("\\".join(kv))
     os.makedirs(OUT, exist_ok=True)
     zones = [os.path.join(ZONE, z + ".ff") for z in [mp, "common_mp", "localized_common_mp"] + SOURCE_ZONES + list(extra_zones)]
     code, log = run([LINKER, "--no-color", "-b", src, "--asset-search-path", src, "--output-folder", OUT] + sum((["-l", z] for z in zones), []) + [name])

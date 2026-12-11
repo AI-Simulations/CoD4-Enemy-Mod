@@ -52,12 +52,15 @@ Pistols, SMGs, Shotguns, Assault Rifles, Sniper Rifles, LMGs, base guns only, un
 hand: Red Dot Sight $750, Silencer $1000, Grip $1250, Grenade Launcher $1500, ACOG Scope $1250 as MW3's survival_armories.csv
 prices and ranks; each is CoD4's variant of that gun (SP's grenadier/silenced ones where a campaign zone has them, else CoD4
 multiplayer's *_reflex/_silencer/_grip/_gl/_acog_mp from common_mp), one per gun as in CoD4: buying one swaps the gun with its
-clip and reserve kept (up to the variant's maximum), the current one shows OWNED), equipment (ammo, grenades, flashbangs, smoke, claymores, C4, RPG-7,
+clip and reserve kept (port_mp_map.py links raw copies of the MP variants with their SP gun's maxAmmo, startAmmo, clipSize and
+HUD pictures), the current one shows OWNED; an upgrade row shows its gun's picture, an empty panel none), equipment (ammo, grenades, flashbangs, smoke, claymores, C4, RPG-7,
 Javelin, armor, self-revive) and air support (airstrike, friendly SAS squad).
 Self-revive ($4000; tiers 1-3 start with one): a fatal hit (a dog's too: dogs bite for damage, never their scripted
 instant kill) puts the player in last stand, prone with his pistol; a kill or the filled bar gets him up with his weapons back,
 otherwise he bleeds out. Every last-stand HUD element goes on revive, bleed-out or the end of the run.
-The start banner freezes the controls until it has faded (also after Play Again); only then can moving start wave 1.
+The start banner freezes the controls until it has faded (also after Play Again); only then can moving start wave 1. The
+start hint has its own line under the wave counter; splashes (armory unlocks, promotions, waves) show one at a time from one
+queue, below it.
 A promotion shows MW3/MP's rank-up splash, queued with the other splashes: the new insignia scaling in, "PROMOTED", the rank
 name, what it unlocks (map tier, armory items) and CoD4 multiplayer's mp_level_up sound (linked from localized_common_mp). The end summary counts only money and XP earned in play.
 Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.

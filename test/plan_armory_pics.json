@@ -1,0 +1,183 @@
+{
+ "seconds": 44.60000000000001,
+ "args": [
+  "+set",
+  "r_mode",
+  "640x480",
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 600000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   27.5,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd cash 50000"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   29.5,
+   "+activate"
+  ],
+  [
+   30.3,
+   "-activate"
+  ],
+  [
+   31,
+   "test_mouse 59 102 1"
+  ],
+  [
+   31.3,
+   "test_shot"
+  ],
+  [
+   31.5,
+   "test_mouse 112 128"
+  ],
+  [
+   31.8,
+   "test_shot"
+  ],
+  [
+   32.1,
+   "test_mouse 145 102 1"
+  ],
+  [
+   32.4,
+   "test_shot"
+  ],
+  [
+   32.6,
+   "test_mouse 112 128"
+  ],
+  [
+   32.9,
+   "test_shot"
+  ],
+  [
+   33.2,
+   "test_mouse 232 102 1"
+  ],
+  [
+   33.5,
+   "test_shot"
+  ],
+  [
+   33.7,
+   "test_mouse 112 128"
+  ],
+  [
+   34,
+   "test_shot"
+  ],
+  [
+   34.300000000000004,
+   "test_mouse 318 102 1"
+  ],
+  [
+   34.6,
+   "test_shot"
+  ],
+  [
+   34.800000000000004,
+   "test_mouse 112 128"
+  ],
+  [
+   35.1,
+   "test_shot"
+  ],
+  [
+   35.400000000000006,
+   "test_mouse 404 102 1"
+  ],
+  [
+   35.7,
+   "test_shot"
+  ],
+  [
+   35.900000000000006,
+   "test_mouse 112 128"
+  ],
+  [
+   36.2,
+   "test_shot"
+  ],
+  [
+   36.50000000000001,
+   "test_mouse 490 102 1"
+  ],
+  [
+   36.800000000000004,
+   "test_shot"
+  ],
+  [
+   37.00000000000001,
+   "test_mouse 112 128"
+  ],
+  [
+   37.300000000000004,
+   "test_shot"
+  ],
+  [
+   37.60000000000001,
+   "test_mouse 318 102 1"
+  ],
+  [
+   38.00000000000001,
+   "test_mouse 112 128 1"
+  ],
+  [
+   38.60000000000001,
+   "test_mouse 577 102 1"
+  ],
+  [
+   38.900000000000006,
+   "test_shot"
+  ],
+  [
+   39.20000000000001,
+   "test_mouse 112 128 1"
+  ],
+  [
+   39.70000000000001,
+   "test_shot"
+  ],
+  [
+   40.10000000000001,
+   "test_mouse 112 194 1"
+  ],
+  [
+   40.70000000000001,
+   "test_shot"
+  ],
+  [
+   41.10000000000001,
+   "test_key 27 1"
+  ],
+  [
+   43.10000000000001,
+   "test_shot"
+  ]
+ ]
+}
