@@ -66,6 +66,8 @@ void testFrame(IDirect3DDevice9* d) { // loadscreen.cpp calls it before each Pre
     if (InterlockedExchange(&menus, 0)) dumpMenus();
 }
 void testWindow(HWND w) { gameWindow = w; }
+static BOOL WINAPI noCursorPos(int x, int y);
+extern volatile LONG mouseTest;
 static DWORD WINAPI worker(void*) {
     for (;; Sleep(50)) {
         const std::string path = dir + "\\cmd.txt";
@@ -89,6 +91,19 @@ static DWORD WINAPI worker(void*) {
             }
             modLog(s + "\n");
         } else if (!strncmp(text, "test_menus", 10)) InterlockedExchange(&menus, 1);
+        else if (!strncmp(text, "test_mouse", 10)) { // "test_mouse x y [click]": the cursor to x y of the 640 x 480 menu space, a left click
+            float x = 0, y = 0; int click = 0; sscanf_s(text + 10, "%f %f %d", &x, &y, &click);
+            RECT rc{}; GetClientRect(gameWindow, &rc);
+            POINT at{LONG(x * rc.right / 640), LONG(y * rc.bottom / 480)}, screen = at;
+            ClientToScreen(gameWindow, &screen);
+            noCursorPos(screen.x, screen.y);
+            InterlockedExchange(&mouseTest, 1);
+            PostMessageA(gameWindow, WM_MOUSEMOVE, 0, MAKELPARAM(at.x, at.y));
+            Sleep(150);
+            const float* ui = reinterpret_cast<const float*>(0x1290F50 + 0x10); // the menus' cursor (UiContext, before the menu list at +0x30)
+            modLog("[test] mouse " + std::to_string(int(x)) + "," + std::to_string(int(y)) + " menu cursor " + std::to_string(int(ui[0])) + "," + std::to_string(int(ui[1])) + "\n");
+            if (click) { PostMessageA(gameWindow, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(at.x, at.y)); Sleep(60); PostMessageA(gameWindow, WM_LBUTTONUP, 0, MAKELPARAM(at.x, at.y)); }
+        }
         else if (!strncmp(text, "test_key", 8)) { int vk = 0, scan = 0; sscanf_s(text + 8, "%d %d", &vk, &scan); PostMessageA(gameWindow, WM_KEYDOWN, vk, 1 | scan << 16); Sleep(60); PostMessageA(gameWindow, WM_KEYUP, vk, 1 | scan << 16 | 3 << 30); }
         else addText(text);
     }
@@ -107,9 +122,18 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* e) {
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
-// A game on the hidden desktop must not confine or move the user's real cursor.
+// A game on the hidden desktop must not confine or move the user's real cursor: it gets a cursor of its own, which
+// SetCursorPos and test_mouse move and GetCursorPos reads (the real one until the first move).
+static POINT cursor; static volatile LONG ownCursor;
 static BOOL WINAPI noClip(const RECT*) { return TRUE; }
-static BOOL WINAPI noCursorPos(int, int) { return TRUE; }
+static BOOL WINAPI noCursorPos(int x, int y) { cursor = {x, y}; InterlockedExchange(&ownCursor, 1); return TRUE; }
+static BOOL (WINAPI* getCursorOriginal)(POINT*);
+static BOOL WINAPI onGetCursorPos(POINT* p) { if (!ownCursor) return getCursorOriginal(p); if (!p) return FALSE; *p = cursor; return TRUE; }
+// The game reads the mouse only while its window is the foreground one, which on the hidden desktop it never is: after
+// the first test_mouse it is.
+volatile LONG mouseTest;
+static HWND (WINAPI* foregroundOriginal)();
+static HWND WINAPI onForeground() { return mouseTest && gameWindow ? gameWindow : foregroundOriginal(); }
 static int WINAPI onMessageBox(HWND, const char* text, const char* title, UINT) {
     modLog(std::string("[box] ") + t(title) + ": " + t(text) + "\n");
     return IDNO;
@@ -127,6 +151,10 @@ void installTestHooks() {
     void* pos = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "SetCursorPos"));
     MH_CreateHook(clip, reinterpret_cast<void*>(noClip), &clipOriginal); MH_EnableHook(clip);
     MH_CreateHook(pos, reinterpret_cast<void*>(noCursorPos), &posOriginal); MH_EnableHook(pos);
+    void* get = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "GetCursorPos"));
+    MH_CreateHook(get, reinterpret_cast<void*>(onGetCursorPos), reinterpret_cast<void**>(&getCursorOriginal)); MH_EnableHook(get);
+    void* fg = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "GetForegroundWindow"));
+    MH_CreateHook(fg, reinterpret_cast<void*>(onForeground), reinterpret_cast<void**>(&foregroundOriginal)); MH_EnableHook(fg);
     AddVectoredExceptionHandler(0, onCrash);
     installRecorder(dir);
     modLog("[test] hooks installed\n");

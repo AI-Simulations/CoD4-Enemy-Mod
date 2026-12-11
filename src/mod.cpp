@@ -79,7 +79,7 @@ RawFile* __cdecl findScript(int type, const char* name) {
     redCrosshair(dvarInt("cod4mod_enemy") != 1);
     viewKick(dvarInt("cod4mod_enemy") == 2);
     survivalCompass(dvarInt("cod4mod_enemy") == 2);
-    survivalEndMenu(false); // the pause menu as it was (a run's end screen changed it)
+    survivalEndMenu(dvarInt("cod4mod_enemy") == 2 ? 1 : 0); // the pause menu as it was, or with Survival's rows
     if (dvarInt("cod4mod_enemy") == 2)
         if (Dvar* d = findDvar("g_gameskill")) d->current.integer = 1; // Survival is always played on Regular, as in MW3
     {
@@ -192,7 +192,7 @@ void __cdecl logFunction() {
     if (!strncmp(s, "cmd:", 4)) addText(s + 4);
     else if (!strcmp(s, "crosshair")) redCrosshair(false);
     else if (!strcmp(s, "surv_loaded")) levelStarted();
-    else if (!strcmp(s, "endmenu")) survivalEndMenu(true); // the end screen's buttons
+    else if (!strcmp(s, "endmenu")) survivalEndMenu(2); // the end screen's buttons
     else if (!strncmp(s, "mm", 2) && (!s[2] || s[2] == ' ')) survivalMarkers(s); // the minimap's markers, 10 times a second
     else if (!strncmp(s, "icon ", 5)) returnString(weaponIcon(s + 5)); // name = logstring( "icon " + weapon );
 #ifdef COD4MOD_TEST

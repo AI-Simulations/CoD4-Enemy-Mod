@@ -432,56 +432,72 @@ void survivalCompass(bool on) {
     m->itemCount = static_cast<int>(c.list.size());
     modLog("[mod] survival minimap: " + std::to_string(c.list.size()) + " parts\n");
 }
-// ---- Survival end screen: MW3's two buttons under the run summary, Play Again and Main Menu ----
-// At the end of a run the script asks for them ("endmenu"); the pause menu gets the two buttons instead of its own and
-// the script opens it: mouse, arrows and Enter work, Esc is Main Menu. Play Again runs
-// cod4mod_surv_again ("devmap <level>", set by the script). Every level start puts the pause menu back as it was.
+// ---- Survival pause menu and end screen ----
+// In Survival the pause menu's Restart Level and Save and Quit become Restart Survival and Quit to Main Menu. At the end
+// of a run the script asks for the end screen ("endmenu"): the pause menu gets MW3's two buttons under the run summary
+// instead, Play Again and Main Menu, and the script opens it (mouse, arrows and Enter work, Esc is Main Menu). Restart
+// and Play Again run cod4mod_surv_again ("devmap <level>", set by the script). Every level start puts it back as it was.
 struct EndScreen {
     ui::Menu* menu = nullptr;
     ui::Menu saved{};
-    std::vector<ui::Item*> list;
+    std::vector<ui::Item*> pause, end;
     std::deque<ui::Item> own;
 };
 EndScreen* endScreen; // never freed, as the compass
-void survivalEndMenu(bool open) {
+static const char* againAction = "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"vstr cod4mod_surv_again\" ; ";
+static const char* quitAction = "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"disconnect\" ; ";
+static ui::Item* button(EndScreen& e, const ui::Item* like, const char* text, const char* action) {
+    e.own.push_back(*like);
+    ui::Item* i = &e.own.back();
+    i->window.name = "";
+    i->visible.count = 0; // always shown
+    i->text = text;
+    i->action = action;
+    return i;
+}
+void survivalEndMenu(int mode) {
     ui::Menu* m = static_cast<ui::Menu*>(gameAsset(21, "pausedmenu"));
-    if (!m || !m->window.name || strcmp(m->window.name, "pausedmenu") || m->itemCount < 3) return;
-    const bool patched = endScreen && endScreen->menu == m && m->items == endScreen->list.data();
-    if (!open) {
-        if (patched) *m = endScreen->saved;
+    if (!m) return;
+    if ((!m->window.name || strcmp(m->window.name, "pausedmenu") || m->itemCount != 11) && !(endScreen && endScreen->menu == m)) return;
+    const bool patched = endScreen && endScreen->menu == m;
+    if (patched && mode == 1 && m->items == endScreen->pause.data()) return; // already (each level start asks)
+    if (patched) *m = endScreen->saved;
+    if (!mode) {
+        if (endScreen) endScreen->menu = nullptr;
         return;
     }
     if (!patched) {
         if (!endScreen) endScreen = new EndScreen;
         EndScreen& e = *endScreen;
         e.menu = m, e.saved = *m;
-        e.list.clear(), e.own.clear();
-        const ui::Item* like = m->items[2]; // Resume Game: a button
-        struct Button { const char* text; const char* action; };
+        e.pause.clear(), e.end.clear(), e.own.clear();
+        // pause: the caption, Resume Game, Controls, Options, then the two Survival rows where Restart Level and Save and Quit were
+        for (int k : {0, 2, 4, 5}) e.pause.push_back(m->items[k]);
+        ui::Item* restart = button(e, m->items[6], "Restart Survival", againAction);
+        ui::Item* quit = button(e, m->items[6], "Quit to Main Menu", quitAction);
+        quit->window.rect.y = quit->window.rectClient.y = m->items[8]->window.rect.y;
+        e.pause.push_back(restart), e.pause.push_back(quit);
         float y = 392;
-        for (const Button& b : {Button{"Play Again", "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"vstr cod4mod_surv_again\" ; "},
-                 Button{"Main Menu", "\"play\" \"mouse_click\" ; \"close\" \"pausedmenu\" ; \"exec\" \"disconnect\" ; "}}) {
-            e.own.push_back(*like);
-            ui::Item* i = &e.own.back();
+        for (const char* text : {"Play Again", "Main Menu"}) {
+            ui::Item* i = button(e, m->items[2], text, text[0] == 'P' ? againAction : quitAction);
             i->window.rect = i->window.rectClient = {-90, y, 180, 24, 2, 0}; // centred, under the summary
-            i->window.name = "";
             i->window.style = 1; // a dark bar behind each button
             i->window.backColor[0] = i->window.backColor[1] = i->window.backColor[2] = 0, i->window.backColor[3] = 0.6f;
-            i->text = b.text;
             i->textAlign = 9, i->textAlignX = 0, i->textAlignY = 0, i->textScale = 0.45f;
-            i->action = b.action;
-            i->parent = m;
-            e.list.push_back(i);
+            e.end.push_back(i);
             y += 30;
         }
     }
     EndScreen& e = *endScreen;
-    m->items = e.list.data();
-    m->itemCount = static_cast<int>(e.list.size());
-    m->onOpen = "\"focusfirst\" ; ";
-    m->onClose = "";
-    m->onEsc = e.list[1]->action;
-    modLog("[mod] survival end menu ready\n"); // the script opens it (openmenu: keys and mouse go to it)
+    std::vector<ui::Item*>& list = mode == 2 ? e.end : e.pause;
+    m->items = list.data();
+    m->itemCount = static_cast<int>(list.size());
+    if (mode == 2) {
+        m->onOpen = "\"focusfirst\" ; ";
+        m->onClose = "";
+        m->onEsc = quitAction;
+    }
+    modLog(mode == 2 ? "[mod] survival end menu ready\n" : "[mod] survival pause menu\n");
 }
 
 // "mm <kind> <x> <y> ...": the minimap's markers from the script, x and y in pixels from the map's middle (the player).

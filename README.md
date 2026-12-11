@@ -53,7 +53,8 @@ Self-revive ($4000; tiers 1-3 start with one): a fatal hit puts the player in la
 a kill or the filled bar gets him up with his weapons back, otherwise he bleeds out. The end summary counts only money and XP earned in play.
 Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.
 Death shows a summary (performance: kills, headshots, accuracy, damage taken, time; rewards: money, XP, rank insignia and bar;
-best wave); it opens at once with "Play Again" and "Main Menu" buttons (the DLL puts them in the pause menu; mouse, arrows/Enter, Esc = Main Menu).
+best wave); it opens at once with "Play Again" and "Main Menu" buttons (the DLL puts them in the pause menu; mouse, arrows/Enter, Esc = Main Menu). In Survival the pause menu's Restart Level and Save and Quit are Restart Survival and Quit to Main
+Menu, and the Survival HUD hides while a menu is open.
 
 HUD (MW3's layout, CoD4's fonts): CoD4 multiplayer's rotating minimap top left (the DLL rebuilds the SP compass menu from MP's
 parts in Survival; red dots (dogs and helicopters too) for enemies that fired, are within 900 units or seen within 2500, kept 3 s, armory and helicopter icons, drawn as compass items), wave
@@ -90,6 +91,8 @@ loads it as the game's mod zone. Maps whose vision file is not in SP's common zo
 - Test aids: `cod4mod_surv_fast 1` (8 s intermission), `cod4mod_surv_open 1` (all armories open),
   `cod4mod_surv_cmd` go, ready, killall, near, god, die, cash N, xp N, wave N, warp N (to armory N), buy N, next, prev, buyrow, close, mark,
   revives N, lookheli (aim at a helicopter), shootheli (kill one), aim / aimoff (the view follows the nearest enemy in sight). Test cash/xp is not counted in the summary.
+  The test DLL's `test_mouse x y [1]` moves the game's cursor to x y of the 640x480 menu space (1: and clicks); it gives the hidden
+  game its own cursor (GetCursorPos/SetCursorPos) and makes its window the foreground one, which the mouse polling needs.
   The log line "surv t ..." every 10 s gives the nearest enemy and the compass sector of each enemy within 700 units.
 - `tools/survival.py` holds the shop table (`shop()`) and writes the shared `_introscreen.gsc`/`_autosave.gsc` patches;
   the core is `survival/common/maps/_cod4mod_survival*.gsc`.

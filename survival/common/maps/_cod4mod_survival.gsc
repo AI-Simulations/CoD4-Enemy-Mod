@@ -77,6 +77,7 @@ remove_mission_triggers()
 start()
 {
 	level.early_level[ level.script ] = false; // _gameskill's take-cover hint looks the level up there (campaign levels only)
+	setdvar( "cod4mod_surv_again", "devmap " + level.script ); // Restart Survival and Play Again (the d3d9.dll's pause menu rows)
 	cfg = level.surv;
 	p = level.player;
 	wait 0.05;
@@ -807,7 +808,6 @@ game_over()
 	// Esc is Main Menu). The d3d9.dll puts them in the pause menu.
 	for ( i = 0; i < elems.size; i++ )
 		elems[ i ].hidewheninmenu = false;
-	setdvar( "cod4mod_surv_again", "devmap " + level.script );
 	logstring( "endmenu" );
 	p openmenu( "pausedmenu" );
 	log_line( "end menu" );
@@ -857,7 +857,6 @@ big_elem( y, scale, text, color )
 {
 	e = hud_elem( "center", "middle", "center", 0, y, "objective", scale, color );
 	e.sort = 25;
-	e.hidewheninmenu = false;
 	if ( text != "" )
 		e settext( text );
 	return e;
