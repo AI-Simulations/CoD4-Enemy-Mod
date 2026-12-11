@@ -25,6 +25,8 @@ init()
 			break;
 		}
 	level.surv_repeated = 0;
+	level.surv_pending = 0;
+	level.surv_heli_list = [];
 	level.surv_aggressive = false;
 	find_spawners();
 	rows = maps\_cod4mod_survival_tables::wave_rows( level.surv.tier );
@@ -346,12 +348,20 @@ wave_spawn( num )
 	level.surv_left = total;
 	maps\_cod4mod_survival::log_line( "wave " + num + " table " + w.num + " repeated " + level.surv_repeated + " type " + w.squadtype + " squads " + squads.size + " specials " + specials.size + " bosses " + bosses.size + " total " + total );
 
+	// the squads, MW3's one reinforcement squad and the specials (two at a time) come in as groups, one after another
+	queue = [];
 	for ( i = 0; i < squads.size; i++ )
-		level thread spawn_squad( w.squadtype, squads[ i ], i * 1.5 );
-	for ( i = 0; i < specials.size; i++ )
-		level thread spawn_special( specials[ i ], counts[ i ] );
+	{
+		queue[ queue.size ] = spawn_group( "squad", w.squadtype, squads[ i ] );
+		if ( i >= 1 && i - 1 < specials.size ) // a special group after each squad from the second on
+			queue = add_specials( queue, specials[ i - 1 ], counts[ i - 1 ] );
+	}
+	for ( i = int( max( squads.size - 1, 0 ) ); i < specials.size; i++ )
+		queue = add_specials( queue, specials[ i ], counts[ i ] );
 	if ( squads.size )
-		level thread reinforcement_squad( w.squadtype, squads[ 0 ] );
+		queue[ queue.size ] = spawn_group( "squad", w.squadtype, squads[ 0 ] );
+	level thread wave_pacer( num, queue );
+	level thread alive_log( num );
 	if ( bosses.size )
 		level thread spawn_bosses( bosses, w.bossdelay );
 	if ( helis )
@@ -408,6 +418,7 @@ spawn_squad( type, size, delay )
 	for ( i = 0; i < size; i++ )
 	{
 		guy = spawn_guy( kind_of( type ), spot );
+		level.surv_pending = int( max( 0, level.surv_pending - 1 ) );
 		if ( !isdefined( guy ) )
 		{
 			enemy_lost();
@@ -418,11 +429,71 @@ spawn_squad( type, size, delay )
 	}
 }
 
-reinforcement_squad( type, size )
+spawn_group( kind, type, size )
+{
+	g = spawnstruct();
+	g.kind = kind;
+	g.type = type;
+	g.count = size; // .size is the engine's array size
+	return g;
+}
+
+add_specials( queue, type, count )
+{
+	for ( n = count; n > 0; n -= 2 )
+		queue[ queue.size ] = spawn_group( "special", type, int( min( 2, n ) ) );
+	return queue;
+}
+
+// How many wave enemies may be up at once: 8 at first, more with the wave and the tier, never over 14.
+alive_cap( num )
+{
+	return int( min( 14, 8 + int( num / 3 ) + level.surv.tier - 1 ) );
+}
+
+// MW3 sends its squads from far spawn points so they arrive over time; here the groups come in one by one: the first two
+// at once, then the next one when there is room under the alive cap and 6 s have passed (2 s when nobody is left).
+wave_pacer( num, queue )
 {
 	level endon( "surv_over" );
-	level waittill( "axis_died" );
-	spawn_squad( type, size );
+	level endon( "wave_ended" );
+	cap = alive_cap( num );
+	level.surv_pending = 0;
+	last = 0;
+	for ( i = 0; i < queue.size; i++ )
+	{
+		g = queue[ i ];
+		if ( i >= 2 )
+			for ( ;; )
+			{
+				up = alive_enemies().size + level.surv_pending;
+				if ( up + g.count <= cap && gettime() - last >= 6000 )
+					break;
+				if ( up == 0 && gettime() - last >= 2000 )
+					break;
+				wait 0.5;
+			}
+		last = gettime();
+		maps\_cod4mod_survival::log_line( "wave " + num + " group " + ( i + 1 ) + "/" + queue.size + " " + g.type + " x" + g.count + " alive " + alive_enemies().size + " cap " + cap );
+		level.surv_pending += g.count;
+		if ( g.kind == "squad" )
+			level thread spawn_squad( g.type, g.count );
+		else
+			level thread spawn_special( g.type, g.count );
+		wait 1.5;
+	}
+}
+
+// the proof of the pacing: alive enemies every 3 s of a wave
+alive_log( num )
+{
+	level endon( "surv_over" );
+	level endon( "wave_ended" );
+	for ( ;; )
+	{
+		wait 3;
+		maps\_cod4mod_survival::log_line( "wave " + num + " alive " + alive_enemies().size + " left " + level.surv_left + " cap " + alive_cap( num ) );
+	}
 }
 
 spawn_special( type, count )
@@ -435,6 +506,7 @@ spawn_special( type, count )
 	{
 		wait 0.6;
 		guy = spawn_guy( kind_of( type ), spawn_point() );
+		level.surv_pending = int( max( 0, level.surv_pending - 1 ) );
 		if ( !isdefined( guy ) )
 		{
 			enemy_lost();
@@ -506,6 +578,7 @@ heli_attack()
 	heli.delete_on_death = true;
 	heli.script_crashtypeoverride = "none"; // no crash path: the levels have no helicopter crash locations
 	maps\_vehicle::vehicle_init( heli );
+	level.surv_heli_list[ level.surv_heli_list.size ] = heli; // on the minimap, as MW3's
 	heli.delete_on_death = true;
 	heli.maxhealth = 100000; // the script keeps the helicopter's health (heli_damage)
 	heli.health = 100000;

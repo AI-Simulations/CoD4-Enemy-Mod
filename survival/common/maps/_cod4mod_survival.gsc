@@ -17,6 +17,14 @@ preload( cfg )
 	precacheshader( "black" );
 	precacheshader( "damage_feedback" );
 	precacheshader( "objective" );
+	precacheshader( "compass_objpoint_ammo" );
+	precacheshader( "compass_objpoint_helicopter" );
+	precacheshader( "compass_objpoint_airstrike" );
+	icons = strtok( "rank_pfc1 rank_cpl1 rank_sgt1 rank_ssgt1 rank_gysgt1 rank_msgt1 rank_mgysgt1 rank_2ndlt1 rank_1stlt1 rank_capt1 rank_maj1 rank_ltcol1 rank_col1 rank_bgen1 rank_majgen1 rank_ltgen1 rank_gen1", " " );
+	for ( i = 0; i < icons.size; i++ )
+		precacheshader( icons[ i ] ); // rank insignia from survival\zone\mod.ff (the d3d9.dll loads it)
+	// CoD4 multiplayer's minimap (the d3d9.dll draws the compass menu as multiplayer's, top left): the map's own picture
+	maps\_compass::setupMiniMap( "compass_map_mp_" + getsubstr( getdvar( "mapname" ), 5 ) ); // level.script comes with _load
 	level.surv_fx = loadfx( cfg.fx );
 	level.surv_fx_small = loadfx( cfg.fx_small );
 	remove_mission_triggers();
@@ -65,6 +73,7 @@ start()
 	p = level.player;
 	wait 0.05;
 	waittillframeend;
+	logstring( "surv_loaded" ); // the level runs: the d3d9.dll takes its loading screen away
 	remove_mission_ai();
 	if ( isdefined( anim ) && isdefined( anim.chatInitialized ) )
 		battlechatter_on( "axis" );
@@ -87,6 +96,7 @@ start()
 	p.surv_shots = 0;
 	p.surv_hits = 0;
 	p.surv_wave_damage = 0;
+	p.surv_damage_taken = 0;
 	p.surv_xp = getdvarint( "cod4mod_surv_xp" );
 	level.surv_rank_xp = maps\_cod4mod_survival_tables::rank_xp();
 	p.surv_rank = rank_of( p.surv_xp );
@@ -197,10 +207,11 @@ has_level_weapon( name )
 //	so the armor gives back what it soaks, and a hit that would kill ends the run
 //	(keep_alive keeps the engine from killing the player first).
 // ---------------------------------------------------------------------------------
-// MW3 Survival doubles the player's health: 200 points. The engine keeps its own 0-100 health (its regeneration and
-// overlay work on that scale; setting .health would also move .maxhealth) and stops at 1 (keep_alive), where it would
-// report only part of a hit. So the script keeps the engine at 20 + points / 2.5 (never so low that a bullet is cut
-// short) and ends the run when the points run out. Engine regeneration gives the points back.
+// The player has 4 times the normal health here: 400 points (MW3 Survival doubles it; CoD4's AI hits harder). The engine
+// keeps its own 0-100 health (its regeneration and red overlay work on that scale; setting .health would also move
+// .maxhealth) and stops at 1 (keep_alive), where it would report only part of a hit. So the script keeps the engine at
+// 30 + points * 0.175 (never so low that a bullet is cut short) and ends the run when the points run out. Engine
+// regeneration gives the points back. Armor (250) soaks hits before the points.
 health_setup()
 {
 	p = level.player;
@@ -220,6 +231,11 @@ health_keep()
 			self.dogs_dont_instant_kill = undefined;
 		wait 0.05;
 	}
+}
+
+health_points( engine )
+{
+	return max( 0, ( engine - 30 ) / 0.175 );
 }
 
 armor_think()
@@ -242,7 +258,7 @@ armor_think()
 			self.surv_last_health = self.health;
 			continue;
 		}
-		before = ( self.surv_last_health - 20 ) * 2.5;
+		before = health_points( self.surv_last_health );
 		loss = amount;
 		if ( self.surv_armor > 0 )
 		{
@@ -251,6 +267,7 @@ armor_think()
 			loss -= soak;
 		}
 		self.surv_wave_damage += amount;
+		self.surv_damage_taken += amount;
 		left = before - loss;
 		// the engine cuts a hit at its own health: a hit that took all of it was bigger than what is left
 		if ( self.health <= 1 && loss > 0 )
@@ -275,7 +292,7 @@ armor_think()
 			level thread game_over();
 			return;
 		}
-		self setnormalhealth( ( 20 + min( left, 200 ) / 2.5 ) / 100 );
+		self setnormalhealth( ( 30 + min( left, 400 ) * 0.175 ) / 100 );
 		self.surv_last_health = self.health;
 	}
 }
@@ -515,7 +532,7 @@ intro_wait()
 	hint destroy();
 }
 
-// MW3 reward_calculation (solo): time, wave, kills, headshots, accuracy, damage taken
+// MW3 reward_calculation (solo): time, wave, kills, headshots, accuracy, damage taken; shown as MW3's wave bonus list
 wave_reward( wave )
 {
 	p = level.player;
@@ -525,14 +542,45 @@ wave_reward( wave )
 	acc = 0;
 	if ( shots > 0 )
 		acc = int( min( 100, 100 * hits / shots ) );
-	total = int( 2 * max( 90 - time, 0 ) ) + wave * 25 + p.surv_wave_kills * 10 + p.surv_wave_headshots * 20 + int( max( acc - 25, 0 ) ) * 3 + int( max( 400 - p.surv_wave_damage * 2, 0 ) );
+	parts = [];
+	parts[ 0 ] = int( 2 * max( 90 - time, 0 ) );
+	parts[ 1 ] = wave * 25;
+	parts[ 2 ] = p.surv_wave_kills * 10;
+	parts[ 3 ] = p.surv_wave_headshots * 20;
+	parts[ 4 ] = int( max( acc - 25, 0 ) ) * 3;
+	parts[ 5 ] = int( max( 400 - p.surv_wave_damage * 2, 0 ) );
+	total = 0;
+	for ( i = 0; i < parts.size; i++ )
+		total += parts[ i ];
 	log_line( "wave " + wave + " reward " + total + " time " + time + " kills " + p.surv_wave_kills + " acc " + acc + " damage " + p.surv_wave_damage );
 	wait 1.5;
+	names = strtok( "Time bonus,Wave bonus,Kills,Headshots,Accuracy,Damage taken", "," );
 	panel = [];
-	panel[ panel.size ] = big_elem( -40, 1.4, "Wave bonus", ( 0.55, 1, 0.55 ) );
-	v = big_elem( -22, 1.6, "", ( 0.55, 1, 0.55 ) );
+	back = hud_bar( "center", "middle", -110, -84, 220, 168, ( 0, 0, 0 ), 0.55 );
+	panel[ panel.size ] = back;
+	panel[ panel.size ] = big_elem( -150, 1.3, "Wave bonus", ( 1, 0.82, 0.35 ) );
+	for ( i = 0; i < names.size; i++ )
+	{
+		y = -128 + i * 18;
+		l = hud_elem( "center", "middle", "left", -100, y, "default", 1.25, ( 0.85, 0.85, 0.85 ) );
+		l settext( names[ i ] );
+		v = hud_elem( "center", "middle", "right", 100, y, "default", 1.25, ( 0.55, 1, 0.55 ) );
+		v.label = &"SCRIPT_PLUS";
+		v setvalue( parts[ i ] );
+		l.sort = 26;
+		v.sort = 26;
+		panel[ panel.size ] = l;
+		panel[ panel.size ] = v;
+		wait 0.15;
+	}
+	t = hud_elem( "center", "middle", "left", -100, -16, "objective", 1.4, ( 1, 1, 1 ) );
+	t settext( "Total" );
+	v = hud_elem( "center", "middle", "right", 100, -16, "objective", 1.4, ( 0.55, 1, 0.55 ) );
 	v.label = &"SCRIPT_PLUS";
 	v setvalue( total );
+	t.sort = 26;
+	v.sort = 26;
+	panel[ panel.size ] = t;
 	panel[ panel.size ] = v;
 	give_xp( total, "wave" );
 	wait 4;
@@ -576,7 +624,7 @@ intermission()
 }
 
 // ---------------------------------------------------------------------------------
-//	End of the run: summary, then play again (hold Use) or the main menu
+//	End of the run: MW3's summary (performance, rewards, rank), then play again (hold Use) or the main menu
 // ---------------------------------------------------------------------------------
 game_over()
 {
@@ -594,9 +642,14 @@ game_over()
 	waves = level.surv_wave - 1;
 	if ( waves < 0 )
 		waves = 0;
+	best = getdvarint( "cod4mod_surv_best_" + level.script );
 	save_progress();
 	log_line( "game over waves " + waves + " kills " + p.surv_kills + " headshots " + p.surv_headshots + " cash " + p.surv_cash_earned + " xp " + p.surv_xp_earned );
 	time = int( ( gettime() - level.surv_start_time ) / 1000 );
+	acc = 0;
+	if ( p.surv_shots > 0 )
+		acc = int( min( 100, 100 * p.surv_hits / p.surv_shots ) );
+	hud_hide();
 
 	elems = [];
 	back = newhudelem();
@@ -609,38 +662,82 @@ game_over()
 	back setshader( "black", 640, 480 );
 	back.alpha = 0;
 	back fadeovertime( 1 );
-	back.alpha = 0.75;
+	back.alpha = 0.8;
 	elems[ elems.size ] = back;
 	wait 1;
-	elems[ elems.size ] = big_elem( -120, 2.2, "SURVIVAL OVER", ( 1, 0.5, 0.4 ) );
-	elems[ elems.size ] = big_elem( -80, 1.6, "Survived to wave", ( 1, 1, 1 ) );
-	v = big_elem( -80, 1.6, "", ( 1, 0.85, 0.3 ) );
-	v.x = 110;
+	gold = ( 1, 0.82, 0.35 );
+	elems[ elems.size ] = big_elem( -170, 2, "SURVIVAL OVER", ( 1, 0.45, 0.35 ) );
+	l = big_elem( -138, 1.5, "Waves survived", ( 1, 1, 1 ) );
+	l.alignx = "right";
+	l.x = 30;
+	v = big_elem( -138, 1.5, "", gold );
+	v.alignx = "left";
+	v.x = 40;
 	v setvalue( waves );
+	elems[ elems.size ] = l;
 	elems[ elems.size ] = v;
-	rows = strtok( "Kills,Headshots,Money earned,XP earned,Time (seconds),Rank", "," );
+	note = "";
+	if ( waves > best )
+		note = "New best on " + level.surv.title + "!";
+	else
+		note = "Best on " + level.surv.title + ": wave " + best;
+	elems[ elems.size ] = big_elem( -116, 1.1, note, ( 0.8, 0.8, 0.8 ) );
+	// two columns, as MW3's summary: performance and rewards
+	sections = [];
+	sections[ 0 ] = strtok( "Kills,Headshots,Accuracy (percent),Damage taken,Time (seconds)", "," );
+	sections[ 1 ] = strtok( "Money earned,XP earned,Rank", "," );
 	values = [];
-	values[ 0 ] = p.surv_kills;
-	values[ 1 ] = p.surv_headshots;
-	values[ 2 ] = p.surv_cash_earned;
-	values[ 3 ] = p.surv_xp_earned;
-	values[ 4 ] = time;
-	values[ 5 ] = p.surv_rank + 1;
-	for ( i = 0; i < rows.size; i++ )
+	values[ 0 ] = [];
+	values[ 0 ][ 0 ] = p.surv_kills;
+	values[ 0 ][ 1 ] = p.surv_headshots;
+	values[ 0 ][ 2 ] = acc;
+	values[ 0 ][ 3 ] = p.surv_damage_taken;
+	values[ 0 ][ 4 ] = time;
+	values[ 1 ] = [];
+	values[ 1 ][ 0 ] = p.surv_cash_earned;
+	values[ 1 ][ 1 ] = p.surv_xp_earned;
+	values[ 1 ][ 2 ] = p.surv_rank + 1;
+	heads = strtok( "PERFORMANCE,REWARDS", "," );
+	for ( c = 0; c < 2; c++ )
 	{
-		y = -40 + i * 20;
-		l = big_elem( y, 1.3, rows[ i ], ( 0.8, 0.8, 0.8 ) );
-		l.alignx = "right";
-		l.x = -10;
-		r = big_elem( y, 1.3, "", ( 1, 1, 1 ) );
-		r.alignx = "left";
-		r.x = 10;
-		r setvalue( values[ i ] );
-		elems[ elems.size ] = l;
-		elems[ elems.size ] = r;
-		wait 0.2;
+		x = -250 + c * 270;
+		h = hud_elem( "center", "middle", "left", x, -84, "objective", 1.2, gold );
+		h settext( heads[ c ] );
+		h.sort = 25;
+		elems[ elems.size ] = h;
+		line = hud_bar( "center", "middle", x, -72, 230, 1, gold, 0.7 );
+		line.sort = 25;
+		elems[ elems.size ] = line;
+		for ( i = 0; i < sections[ c ].size; i++ )
+		{
+			y = -56 + i * 20;
+			l = hud_elem( "center", "middle", "left", x, y, "default", 1.3, ( 0.8, 0.8, 0.8 ) );
+			l settext( sections[ c ][ i ] );
+			r = hud_elem( "center", "middle", "right", x + 230, y, "default", 1.3, ( 1, 1, 1 ) );
+			r setvalue( values[ c ][ i ] );
+			l.sort = 25;
+			r.sort = 25;
+			elems[ elems.size ] = l;
+			elems[ elems.size ] = r;
+			wait 0.15;
+		}
 	}
-	elems[ elems.size ] = big_elem( 100, 1.3, "Hold USE to play again. Main menu in 20 seconds.", ( 0.55, 1, 0.55 ) );
+	// the rank: insignia, name, XP bar to the next rank
+	icon = hud_elem( "center", "middle", "left", 20, 20, "default", 1, ( 1, 1, 1 ) );
+	icon setshader( maps\_cod4mod_survival_tables::rank_icon( p.surv_rank ), 32, 32 );
+	icon.sort = 25;
+	name = hud_elem( "center", "middle", "left", 58, 12, "default", 1.3, gold );
+	name settext( maps\_cod4mod_survival_tables::rank_name( p.surv_rank ) );
+	name.sort = 25;
+	xb = hud_bar( "center", "middle", 58, 26, 192, 5, ( 0, 0, 0 ), 0.7 );
+	xf = hud_bar( "center", "middle", 58, 26, int( max( 1, 192 * xp_fraction() ) ), 5, gold, 0.95 );
+	xb.sort = 25;
+	xf.sort = 26;
+	elems[ elems.size ] = icon;
+	elems[ elems.size ] = name;
+	elems[ elems.size ] = xb;
+	elems[ elems.size ] = xf;
+	elems[ elems.size ] = big_elem( 100, 1.2, "Hold USE to play again. Main menu in 20 seconds.", ( 0.55, 1, 0.55 ) );
 	held = 0;
 	for ( t = 0; t < 20; t += 0.05 )
 	{
@@ -662,23 +759,40 @@ game_over()
 }
 
 // ---------------------------------------------------------------------------------
-//	HUD
+//	HUD: MW3 Survival's layout in CoD4's look. Wave and enemies left at the top, money, rank and XP at the bottom left
+//	with the armor over them, the self-revive by the ammo (bottom right), kill money by the crosshair. The minimap is
+//	CoD4 multiplayer's, top left (the d3d9.dll draws the compass menu that way in Survival).
 // ---------------------------------------------------------------------------------
-text_elem( align, x, y, scale, text, color )
+hud_elem( horz, vert, alignx, x, y, font, scale, color )
 {
 	e = newhudelem();
-	e.alignx = tolower( align );
+	e.horzalign = horz;
+	e.vertalign = vert;
+	e.alignx = alignx;
 	e.aligny = "middle";
-	e.horzalign = "left";
-	e.vertalign = "top";
 	e.x = x;
 	e.y = y;
-	e.font = "default";
+	e.font = font;
 	e.fontscale = scale;
 	e.color = color;
 	e.sort = 5;
 	e.foreground = true;
 	e.hidewheninmenu = true;
+	return e;
+}
+
+hud_bar( horz, vert, x, y, w, h, color, alpha )
+{
+	e = hud_elem( horz, vert, "left", x, y, "default", 1, color );
+	e.alpha = alpha;
+	e.sort = 4;
+	e setshader( "white", w, h );
+	return e;
+}
+
+text_elem( align, x, y, scale, text, color )
+{
+	e = hud_elem( "left", "top", tolower( align ), x, y, "default", scale, color );
 	if ( text != "" )
 		e settext( text );
 	return e;
@@ -686,18 +800,9 @@ text_elem( align, x, y, scale, text, color )
 
 big_elem( y, scale, text, color )
 {
-	e = newhudelem();
-	e.alignx = "center";
-	e.aligny = "middle";
-	e.horzalign = "center";
-	e.vertalign = "middle";
-	e.x = 0;
-	e.y = y;
-	e.font = "objective";
-	e.fontscale = scale;
-	e.color = color;
+	e = hud_elem( "center", "middle", "center", 0, y, "objective", scale, color );
 	e.sort = 25;
-	e.foreground = true;
+	e.hidewheninmenu = false;
 	if ( text != "" )
 		e settext( text );
 	return e;
@@ -705,62 +810,59 @@ big_elem( y, scale, text, color )
 
 bar_elem( x, y, w, h, color, alpha )
 {
-	e = newhudelem();
-	e.alignx = "left";
-	e.aligny = "middle";
-	e.horzalign = "left";
-	e.vertalign = "top";
-	e.x = x;
-	e.y = y;
-	e.color = color;
-	e.alpha = alpha;
-	e.sort = 4;
-	e.foreground = true;
-	e.hidewheninmenu = true;
-	e setshader( "white", w, h );
-	return e;
+	return hud_bar( "left", "top", x, y, w, h, color, alpha );
 }
 
 hud_init()
 {
 	level.hud = [];
-	y = 112;
-	level.hud[ "wave_label" ] = text_elem( "LEFT", 10, y, 1.5, "WAVE", ( 1, 0.85, 0.3 ) );
-	level.hud[ "wave" ] = text_elem( "LEFT", 70, y, 1.5, "", ( 1, 0.85, 0.3 ) );
-	level.hud[ "left_label" ] = text_elem( "LEFT", 10, y + 18, 1.2, "Enemies", ( 1, 0.6, 0.5 ) );
-	level.hud[ "left" ] = text_elem( "LEFT", 70, y + 18, 1.2, "", ( 1, 0.6, 0.5 ) );
-	level.hud[ "cash_label" ] = text_elem( "LEFT", 10, y + 36, 1.4, "$", ( 0.55, 1, 0.55 ) );
-	level.hud[ "cash" ] = text_elem( "LEFT", 24, y + 36, 1.4, "", ( 0.55, 1, 0.55 ) );
-	level.hud[ "popup" ] = text_elem( "LEFT", 90, y + 36, 1.2, "", ( 0.55, 1, 0.55 ) );
+	gold = ( 1, 0.82, 0.35 );
+	level.hud[ "wave_label" ] = hud_elem( "center", "top", "right", -2, 16, "objective", 1.6, gold );
+	level.hud[ "wave_label" ] settext( "WAVE" );
+	level.hud[ "wave" ] = hud_elem( "center", "top", "left", 6, 16, "objective", 1.6, gold );
+	level.hud[ "left_label" ] = hud_elem( "center", "top", "right", -2, 36, "default", 1.5, ( 0.85, 0.85, 0.85 ) );
+	level.hud[ "left_label" ] settext( "Enemies" );
+	level.hud[ "left" ] = hud_elem( "center", "top", "left", 6, 36, "default", 1.5, ( 1, 0.55, 0.45 ) );
+	level.hud[ "timer_label" ] = hud_elem( "center", "top", "right", -2, 56, "default", 1.5, ( 1, 1, 1 ) );
+	level.hud[ "timer_label" ] settext( "Next wave in" );
+	level.hud[ "timer_label" ].alpha = 0;
+	level.hud[ "timer" ] = hud_elem( "center", "top", "left", 6, 56, "default", 1.5, gold );
+	level.hud[ "timer" ].alpha = 0;
+	level.hud[ "ready" ] = hud_elem( "center", "top", "center", 0, 74, "default", 1.3, ( 0.8, 0.8, 0.8 ) );
+	level.hud[ "ready" ] settext( "Hold USE to start the next wave" );
+	level.hud[ "ready" ].alpha = 0;
+	level.hud[ "armor_label" ] = hud_elem( "left", "bottom", "left", 10, -100, "default", 1.4, ( 0.6, 0.8, 1 ) );
+	level.hud[ "armor_label" ] settext( "Armor" );
+	level.hud[ "armor_back" ] = hud_bar( "left", "bottom", 54, -100, 108, 6, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "armor_bar" ] = hud_bar( "left", "bottom", 54, -100, 108, 6, ( 0.5, 0.75, 1 ), 0.9 );
+	level.hud[ "cash_label" ] = hud_elem( "left", "bottom", "left", 10, -80, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "cash_label" ] settext( "$" );
+	level.hud[ "cash" ] = hud_elem( "left", "bottom", "left", 24, -80, "objective", 1.5, ( 0.55, 1, 0.55 ) );
+	level.hud[ "rank_icon" ] = hud_elem( "left", "bottom", "left", 10, -55, "default", 1, ( 1, 1, 1 ) );
+	level.hud[ "rank" ] = hud_elem( "left", "bottom", "left", 40, -62, "default", 1.4, gold );
+	level.hud[ "xp_back" ] = hud_bar( "left", "bottom", 40, -48, 116, 4, ( 0, 0, 0 ), 0.6 );
+	level.hud[ "xp_bar" ] = hud_bar( "left", "bottom", 40, -48, 1, 4, gold, 0.9 );
+	level.hud[ "revives" ] = hud_elem( "right", "bottom", "right", -12, -86, "default", 1.4, ( 1, 0.6, 0.6 ) );
+	level.hud[ "revives" ] settext( "Self-revive ready" );
+	level.hud[ "popup" ] = hud_elem( "center", "middle", "left", 26, -18, "objective", 1.2, ( 0.55, 1, 0.55 ) );
 	level.hud[ "popup" ].label = &"SCRIPT_PLUS";
 	level.hud[ "popup" ].alpha = 0;
-	level.hud[ "armor_label" ] = text_elem( "LEFT", 10, y + 54, 1.2, "Armor", ( 0.6, 0.8, 1 ) );
-	level.hud[ "armor" ] = text_elem( "LEFT", 70, y + 54, 1.2, "", ( 0.6, 0.8, 1 ) );
-	level.hud[ "revives_label" ] = text_elem( "LEFT", 10, y + 70, 1.2, "Revives", ( 1, 0.6, 0.6 ) );
-	level.hud[ "revives" ] = text_elem( "LEFT", 70, y + 70, 1.2, "", ( 1, 0.6, 0.6 ) );
-	level.hud[ "kills_label" ] = text_elem( "LEFT", 10, y + 86, 1.2, "Kills", ( 1, 1, 1 ) );
-	level.hud[ "kills" ] = text_elem( "LEFT", 70, y + 86, 1.2, "", ( 1, 1, 1 ) );
-	// the rank line, then the XP bar under it with a clear gap (text is centred on its y, about 14 high at 1.2)
-	level.hud[ "rank" ] = text_elem( "LEFT", 10, y + 104, 1.2, "", ( 1, 0.85, 0.3 ) );
-	level.hud[ "xp_back" ] = bar_elem( 10, y + 120, 120, 4, ( 0, 0, 0 ), 0.6 );
-	level.hud[ "xp_bar" ] = bar_elem( 10, y + 120, 1, 4, ( 1, 0.85, 0.3 ), 0.9 );
-	level.hud[ "timer_label" ] = big_elem( -170, 1.3, "Next wave in", ( 1, 1, 1 ) );
-	level.hud[ "timer_label" ].alpha = 0;
-	level.hud[ "timer" ] = big_elem( -150, 1.6, "", ( 1, 0.85, 0.3 ) );
-	level.hud[ "timer" ].alpha = 0;
-	level.hud[ "ready" ] = big_elem( -132, 1.1, "Hold USE to start the next wave", ( 0.8, 0.8, 0.8 ) );
-	level.hud[ "ready" ].alpha = 0;
-	level.hud[ "hitmarker" ] = newhudelem();
-	level.hud[ "hitmarker" ].alignx = "center";
-	level.hud[ "hitmarker" ].aligny = "middle";
-	level.hud[ "hitmarker" ].horzalign = "center";
-	level.hud[ "hitmarker" ].vertalign = "middle";
+	level.hud[ "hitmarker" ] = hud_elem( "center", "middle", "center", 0, 0, "default", 1, ( 1, 1, 1 ) );
 	level.hud[ "hitmarker" ].alpha = 0;
-	level.hud[ "hitmarker" ] setshader( "damage_feedback", 24, 24 );
+	level.hud[ "hitmarker" ] setshader( "damage_feedback", 24, 48 );
+	level.surv_hud_rank = -1;
 	level.surv_splash_queue = [];
 	level thread splash_think();
 	level thread hud_think();
+	level thread minimap_dots();
 	hud_update();
+}
+
+hud_hide()
+{
+	keys = getarraykeys( level.hud );
+	for ( i = 0; i < keys.size; i++ )
+		level.hud[ keys[ i ] ].alpha = 0;
 }
 
 hud_think()
@@ -772,11 +874,11 @@ hud_think()
 		a = level.player.surv_armor;
 		if ( a != last )
 		{
-			level.hud[ "armor" ] setvalue( a );
+			level.hud[ "armor_bar" ] setshader( "white", int( max( 1, 108 * a / 250 ) ), 6 );
 			alpha = 1;
 			if ( a <= 0 )
 				alpha = 0.35;
-			level.hud[ "armor" ].alpha = alpha;
+			level.hud[ "armor_bar" ].alpha = alpha * 0.9 * ( a > 0 );
 			level.hud[ "armor_label" ].alpha = alpha;
 			last = a;
 		}
@@ -785,30 +887,90 @@ hud_think()
 	}
 }
 
+// The minimap's markers: a red dot for each enemy that fired in the last 2 s (multiplayer's and MW3's rule), the open
+// armories and the helicopters, these two kept on the edge when far (as multiplayer's objectives). The d3d9.dll draws them
+// in the compass menu (HUD elements would be under the map); single player's own enemy layer stays empty and its objectives
+// would bring lines and distance labels with them.
+minimap_dots()
+{
+	level endon( "surv_over" );
+	for ( ;; )
+	{
+		wait 0.1;
+		p = level.player;
+		range = getdvarfloat( "compassMaxRange" );
+		if ( range <= 0 )
+			range = 3500;
+		scale = 51 / range; // the map part is 102 pixels wide, compassMaxRange from the middle to the edge
+		yaw = p getplayerangles()[ 1 ];
+		f = anglestoforward( ( 0, yaw, 0 ) );
+		r = anglestoright( ( 0, yaw, 0 ) );
+		s = "mm";
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		for ( i = 0; i < ai.size; i++ )
+			if ( isdefined( ai[ i ].a ) && isdefined( ai[ i ].a.lastShootTime ) && gettime() - ai[ i ].a.lastShootTime < 2000 )
+				s += minimap_place( "d", ai[ i ].origin, p.origin, f, r, scale, false );
+		if ( isdefined( level.surv_armories ) )
+			for ( i = 0; i < level.surv_armories.size; i++ )
+				if ( isdefined( level.surv_armories[ i ].surv_open ) && level.surv_armories[ i ].surv_open )
+					s += minimap_place( "a" + i, level.surv_armories[ i ].origin, p.origin, f, r, scale, true );
+		if ( isdefined( level.surv_heli_list ) )
+			for ( i = 0; i < level.surv_heli_list.size; i++ )
+				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
+					s += minimap_place( "h", level.surv_heli_list[ i ].origin, p.origin, f, r, scale, true );
+		logstring( s );
+	}
+}
+
+// one marker for the world point pos: " kind x y" in pixels from the map's middle; "" off the map, unless clamp keeps it on
+// the edge
+minimap_place( kind, pos, eye, f, r, scale, clamp )
+{
+	d = pos - eye;
+	x = vectordot( d, r ) * scale;
+	y = -1 * vectordot( d, f ) * scale;
+	edge = max( abs( x ), abs( y ) );
+	if ( edge > 47 )
+	{
+		if ( !clamp )
+			return "";
+		x = x * 47 / edge;
+		y = y * 47 / edge;
+	}
+	return " " + kind + " " + int( x ) + " " + int( y );
+}
+
+xp_fraction()
+{
+	p = level.player;
+	rank = p.surv_rank;
+	if ( rank + 1 >= level.surv_rank_xp.size )
+		return 1;
+	low = level.surv_rank_xp[ rank ];
+	high = level.surv_rank_xp[ rank + 1 ];
+	return min( 1, ( p.surv_xp - low ) / ( high - low ) );
+}
+
 hud_update()
 {
 	p = level.player;
 	level.hud[ "wave" ] setvalue( int( max( level.surv_wave, 1 ) ) );
 	level.hud[ "cash" ] setvalue( p.surv_cash );
-	level.hud[ "kills" ] setvalue( p.surv_kills );
-	level.hud[ "revives" ] setvalue( p.surv_revives );
-	alpha = 1;
-	if ( p.surv_revives <= 0 )
-		alpha = 0.35;
+	alpha = 0;
+	if ( p.surv_revives > 0 )
+		alpha = 1;
 	level.hud[ "revives" ].alpha = alpha;
-	level.hud[ "revives_label" ].alpha = alpha;
 	rank = p.surv_rank;
-	level.hud[ "rank" ] settext( "Rank " + ( rank + 1 ) + "  " + maps\_cod4mod_survival_tables::rank_name( rank ) );
-	low = level.surv_rank_xp[ rank ];
-	high = low + 1;
-	if ( rank + 1 < level.surv_rank_xp.size )
-		high = level.surv_rank_xp[ rank + 1 ];
-	frac = 1;
-	if ( high > low && rank + 1 < level.surv_rank_xp.size )
-		frac = ( p.surv_xp - low ) / ( high - low );
-	level.hud[ "xp_bar" ] setshader( "white", int( max( 1, 120 * min( frac, 1 ) ) ), 4 );
+	if ( level.surv_hud_rank != rank )
+	{
+		level.surv_hud_rank = rank;
+		level.hud[ "rank" ] settext( "Rank " + ( rank + 1 ) + "  " + maps\_cod4mod_survival_tables::rank_name( rank ) );
+		level.hud[ "rank_icon" ] setshader( maps\_cod4mod_survival_tables::rank_icon( rank ), 24, 24 );
+	}
+	level.hud[ "xp_bar" ] setshader( "white", int( max( 1, 116 * xp_fraction() ) ), 4 );
 }
 
+// MW3: the money a kill pays, by the crosshair, adding up while kills come quickly
 cash_popup( amount )
 {
 	level notify( "cash_popup" );
@@ -819,20 +981,29 @@ cash_popup( amount )
 	e = level.hud[ "popup" ];
 	e setvalue( level.surv_popup_total );
 	e.alpha = 1;
+	e.y = -18;
 	hud_update();
-	wait 1.2;
-	e fadeovertime( 0.5 );
+	wait 1;
+	e moveovertime( 0.6 );
+	e.y = -38;
+	e fadeovertime( 0.6 );
 	e.alpha = 0;
-	wait 0.5;
+	wait 0.6;
 	level.surv_popup_total = 0;
 }
 
+// MW3's hit marker: the crosshair marker and its tick on every hit that lands
 hitmarker()
 {
 	e = level.hud[ "hitmarker" ];
 	e.alpha = 1;
-	e fadeovertime( 0.6 );
+	e fadeovertime( 0.5 );
 	e.alpha = 0;
+	if ( !isdefined( level.surv_hit_sound ) || gettime() - level.surv_hit_sound > 50 )
+	{
+		level.surv_hit_sound = gettime();
+		level.player playlocalsound( "SP_hit_alert" );
+	}
 }
 
 // Splashes: one at a time, title and a line (MW3 wave start / end / promotion / boss splashes)
@@ -859,13 +1030,13 @@ splash_think()
 		for ( i = 1; i < level.surv_splash_queue.size; i++ )
 			rest[ rest.size ] = level.surv_splash_queue[ i ];
 		level.surv_splash_queue = rest;
-		t = big_elem( -110, 2, s.title, s.color );
+		t = big_elem( -118, 2, s.title, s.color );
 		v = undefined;
 		if ( isdefined( s.value ) )
 		{
 			t.alignx = "right";
 			t.x = -2;
-			v = big_elem( -110, 2, "", s.color );
+			v = big_elem( -118, 2, "", s.color );
 			v.alignx = "left";
 			v.x = 6;
 			v setvalue( s.value );
@@ -873,7 +1044,7 @@ splash_think()
 		}
 		l = undefined;
 		if ( s.line != "" )
-			l = big_elem( -86, 1.2, s.line, ( 1, 1, 1 ) );
+			l = big_elem( -94, 1.2, s.line, ( 1, 1, 1 ) );
 		t setpulsefx( 40, 2600, 400 );
 		if ( isdefined( l ) )
 			l setpulsefx( 40, 2600, 400 );
@@ -900,7 +1071,7 @@ intro()
 	title.sort = 31;
 	line = big_elem( 12, 1.4, level.surv.title + "  -  Tier " + level.surv.tier, ( 1, 1, 1 ) );
 	line.sort = 31;
-	wait 2.5;
+	wait 1; // the loading screen showed the map already
 	black fadeovertime( 1.5 );
 	black.alpha = 0;
 	title fadeovertime( 1.5 );
@@ -947,7 +1118,30 @@ test_log()
 			if ( d < 700 )
 				dirs += " " + sectors[ int( ( vectortoangles( ai[ i ].origin - p.origin )[ 1 ] + 22.5 ) / 45 ) % 8 ];
 		}
-		log_line( "t " + int( ( gettime() - level.surv_start_time ) / 1000 ) + " wave " + level.surv_wave + " left " + level.surv_left + " alive " + ai.size + " nearest " + int( near ) + " health " + int( ( p.health - 20 ) * 2.5 ) + " armor " + p.surv_armor + " cash " + p.surv_cash + " xp " + p.surv_xp + " kills " + p.surv_kills + " pos " + p.origin + " dirs" + dirs );
+		log_line( "t " + int( ( gettime() - level.surv_start_time ) / 1000 ) + " wave " + level.surv_wave + " left " + level.surv_left + " alive " + ai.size + " nearest " + int( near ) + " health " + int( health_points( p.health ) ) + " armor " + p.surv_armor + " cash " + p.surv_cash + " xp " + p.surv_xp + " kills " + p.surv_kills + " pos " + p.origin + " dirs" + dirs );
+	}
+}
+
+test_aim()
+{
+	level notify( "surv_aim_off" );
+	level endon( "surv_aim_off" );
+	level endon( "surv_over" );
+	p = level.player;
+	for ( ;; )
+	{
+		wait 0.05;
+		ai = maps\_cod4mod_survival_ai::alive_enemies();
+		best = undefined;
+		for ( i = 0; i < ai.size; i++ )
+		{
+			if ( !sighttracepassed( p geteye(), ai[ i ] geteye(), false, ai[ i ] ) )
+				continue;
+			if ( !isdefined( best ) || distancesquared( ai[ i ].origin, p.origin ) < distancesquared( best.origin, p.origin ) )
+				best = ai[ i ];
+		}
+		if ( isdefined( best ) )
+			p setplayerangles( vectortoangles( best geteye() - ( 0, 0, 6 ) - p geteye() ) );
 	}
 }
 
@@ -1003,6 +1197,12 @@ test_commands()
 				break;
 			case "god":
 				level.player.surv_god = true;
+				break;
+			case "aim": // test aid: the view follows the nearest enemy in sight (with +attack the player fights)
+				level thread test_aim();
+				break;
+			case "aimoff":
+				level notify( "surv_aim_off" );
 				break;
 			case "near":
 				maps\_cod4mod_survival_ai::pull_near();

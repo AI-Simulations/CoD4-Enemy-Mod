@@ -510,12 +510,79 @@ TITLES = {
     "bloc": "Bloc", "countdown": "Countdown", "farm": "Downpour", "overgrown": "Overgrown",
 }
 
+# MW3-style map details for the main menu (where the map is set, as the CoD4 multiplayer menu describes it)
+PLACES = {
+    "showdown": "Middle East. A walled town square with a market and a long open centre.",
+    "crash": "Middle East. City blocks around a downed Cobra helicopter.",
+    "vacant": "Russia. An abandoned office building and its yard.",
+    "cargoship": "Bering Strait. The deck of a cargo ship in a storm at night.",
+    "carentan": "Chinatown. Narrow streets and shops under lanterns at night.",
+    "backlot": "Middle East. A construction site in a bombed-out city.",
+    "bog": "Middle East. Container yards and a swamp at night.",
+    "citystreets": "Middle East. A crowded market district of alleys and rooftops.",
+    "broadcast": "Middle East. A television station with studios and offices.",
+    "convoy": "Middle East. A desert town where a convoy was ambushed.",
+    "crossfire": "Middle East. A hillside street with houses on both sides.",
+    "strike": "Middle East. A town square with a statue and side streets.",
+    "bloc": "Pripyat. Two abandoned apartment blocks across a courtyard.",
+    "countdown": "Russia. A missile launch site in a forest clearing.",
+    "farm": "Russia. A farm and its barns in a downpour.",
+    "overgrown": "Russia. An overgrown farm valley with a stream.",
+}
+RANK_ICONS = ["pfc1", "cpl1", "sgt1", "ssgt1", "gysgt1", "msgt1", "mgysgt1", "2ndlt1", "1stlt1", "capt1", "maj1", "ltcol1",
+              "col1", "bgen1", "majgen1", "ltgen1", "gen1", "comm", "lcpl1", "pvt1"]
+
+
+def iwd_images(names, dest):
+    """Copies images/<name>.iwi out of the game's iwd files (a later iwd overrides an earlier one, as in the game)."""
+    import glob, zipfile
+    want = {"images/%s.iwi" % n: n for n in names}
+    found = {}
+    os.makedirs(dest, exist_ok=True)
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.dirname(ZONE)), "main", "*.iwd"))):
+        with zipfile.ZipFile(path) as z:
+            for entry in z.namelist():
+                if entry.lower() in want:
+                    open(os.path.join(dest, want[entry.lower()] + ".iwi"), "wb").write(z.read(entry))
+                    found[want[entry.lower()]] = path
+    return found
+
+
+def ui_zone():
+    """survival/zone/mod.ff: the pictures of the main menu and the loading screen (loadscreen_mp_<map>, rank_<rank>).
+    The d3d9.dll makes the game load it as its "mod" zone (a fastfile that stays loaded in the menu and in levels)."""
+    import json
+    src = os.path.join(PORT, "build", "mod")
+    os.makedirs(os.path.join(src, "zone_source"), exist_ok=True)
+    os.makedirs(os.path.join(src, "materials"), exist_ok=True)
+    template = os.path.join(PORT, "dump", "common_mp_mat", "materials", "rank_rec1.json")
+    if not os.path.exists(template):
+        code, out = run([UNLINKER, "--no-color", "--include-assets", "material", "-o", os.path.join(PORT, "dump", "common_mp_mat"), os.path.join(ZONE, "common_mp.ff")])
+        if code: raise SystemExit(out[-2000:])
+    base = json.load(open(template))
+    # the minimaps (compass_map_mp_<map>) and their frame from multiplayer (minimap_background) are here too: the
+    # Survival HUD draws CoD4 multiplayer's minimap (menu.cpp survivalCompass)
+    names = ["loadscreen_mp_" + m for m in TIERS] + ["rank_" + r for r in RANK_ICONS] + ["compass_map_mp_" + m for m in TIERS] + \
+        ["minimap_background", "compass_objpoint_ammo", "compass_objpoint_helicopter"]  # armory and helicopter on the minimap (SP's common.ff has the airstrike one)
+    found = iwd_images(names, os.path.join(src, "images"))
+    missing = [n for n in names if n not in found]
+    if missing: raise SystemExit("images not in the iwd files: %s" % missing)
+    for n in names:
+        m = json.loads(json.dumps(base))
+        m["textures"][0]["image"] = n
+        json.dump(m, open(os.path.join(src, "materials", n + ".json"), "w"), indent=4)
+    open(os.path.join(src, "zone_source", "mod.zone"), "w", newline="\n").write(">game,IW3\n\n" + "".join("material,%s\n" % n for n in names))
+    code, log = run([LINKER, "--no-color", "-b", src, "--asset-search-path", src, "--output-folder", OUT, "-l", os.path.join(ZONE, "code_post_gfx.ff"), "mod"])
+    if code or not os.path.exists(os.path.join(OUT, "mod.ff")):
+        raise SystemExit("link mod failed:\n" + log[-3000:])
+    print("mod.ff: %d materials, %d bytes" % (len(names), os.path.getsize(os.path.join(OUT, "mod.ff"))))
+
 
 def write_menu_header():
     """src/survival_maps.h: the main menu's Survival list (menu.cpp)."""
-    rows = ['    {"surv_%s", "%s", %d},' % (m, TITLES[m], t) for m, t in TIERS.items()]
+    rows = ['    {"surv_%s", "%s", %d, "%s"},' % (m, TITLES[m], t, PLACES[m]) for m, t in TIERS.items()]
     text = "\n".join(["// Survival levels on the main menu (written by tools/port_mp_map.py).", "#pragma once",
-                       "struct SurvivalMap { const char* map; const char* title; int tier; };",
+                       "struct SurvivalMap { const char* map; const char* title; int tier; const char* place; };",
                        "constexpr SurvivalMap kSurvivalMaps[] = {"] + rows + ["};", ""])
     with open(os.path.join(ROOT, "src", "survival_maps.h"), "w", newline="\r\n") as f: f.write(text)
 
@@ -768,11 +835,15 @@ def build(short):
     gsc = os.path.join(ROOT, "survival", name, "maps", name + ".gsc")
     os.makedirs(os.path.dirname(gsc), exist_ok=True)
     open(gsc, "w", newline="\n").write(level_gsc(name, mp, cfg))
+    if not os.path.exists(os.path.join(ROOT, "dump", "common", "vision", mp + ".vision")):
+        assets.append(("rawfile", "vision/%s.vision" % mp))  # SP's common zone has most MP visions, not this one: from the MP zone
     link_zone(name, mp, "".join(ent_text(e) for e in out), nodes, links, list(dict.fromkeys(assets)), dest_zones, info)
     print("%s: %d nodes, %d ents, %d assets, start %s, %d spawns, %d armories" % (name, len(nodes), len(out), len(assets), gv(start), len(sp_points), len(armories)), flush=True)
 
 
 if __name__ == "__main__":
     # python -B tools/port_mp_map.py all | <short name>...  (e.g. backlot for mp_backlot)
+    # python -B tools/port_mp_map.py ui  builds only survival/zone/mod.ff (menu and loading screen pictures)
     write_menu_header()
-    for m in (list(TIERS) if sys.argv[1:] == ["all"] else sys.argv[1:]): build(m)
+    if sys.argv[1:] == ["all"] or "ui" in sys.argv[1:]: ui_zone()
+    for m in (list(TIERS) if sys.argv[1:] == ["all"] else [a for a in sys.argv[1:] if a != "ui"]): build(m)

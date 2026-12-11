@@ -60,46 +60,12 @@ static void shoot(IDirect3DDevice9* d) {
     }
     if (plain) plain->Release(); if (copy) copy->Release(); back->Release();
 }
-static HRESULT (WINAPI* presentOriginal)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
-static HRESULT WINAPI onPresent(IDirect3DDevice9* d, const RECT* a, const RECT* b, HWND w, const RGNDATA* g) {
+void testFrame(IDirect3DDevice9* d) { // loadscreen.cpp calls it before each Present
     recordFrame(d);
     if (InterlockedExchange(&shots, 0)) shoot(d);
     if (InterlockedExchange(&menus, 0)) dumpMenus();
-    return presentOriginal(d, a, b, w, g);
 }
-static HRESULT (WINAPI* swapOriginal)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
-static HRESULT WINAPI onSwap(IDirect3DSwapChain9* s, const RECT* a, const RECT* b, HWND w, const RGNDATA* g, DWORD fl) {
-    IDirect3DDevice9* d = nullptr;
-    if (SUCCEEDED(s->GetDevice(&d))) {
-        recordFrame(d);
-        if (InterlockedExchange(&shots, 0)) shoot(d);
-        if (InterlockedExchange(&menus, 0)) dumpMenus();
-        d->Release();
-    }
-    return swapOriginal(s, a, b, w, g, fl);
-}
-static HRESULT (WINAPI* createOriginal)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
-static HRESULT WINAPI onCreate(IDirect3D9* self, UINT a, D3DDEVTYPE ty, HWND w, DWORD fl, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out) {
-    const HRESULT r = createOriginal(self, a, ty, w, fl, p, out);
-    if (w) gameWindow = w;
-    if (SUCCEEDED(r) && *out && !presentOriginal) {
-        void** vt = *reinterpret_cast<void***>(*out);
-        MH_CreateHook(vt[17], reinterpret_cast<void*>(onPresent), reinterpret_cast<void**>(&presentOriginal)); MH_EnableHook(vt[17]);
-        IDirect3DSwapChain9* chain = nullptr;
-        if (SUCCEEDED((*out)->GetSwapChain(0, &chain))) {
-            void** st = *reinterpret_cast<void***>(chain);
-            MH_CreateHook(st[3], reinterpret_cast<void*>(onSwap), reinterpret_cast<void**>(&swapOriginal)); MH_EnableHook(st[3]);
-            chain->Release();
-        }
-        modLog("[test] device hooked\n");
-    }
-    return r;
-}
-void testCreate(void* d3d) {
-    if (!d3d || createOriginal) return;
-    void** vt = *static_cast<void***>(d3d);
-    MH_CreateHook(vt[16], reinterpret_cast<void*>(onCreate), reinterpret_cast<void**>(&createOriginal)); MH_EnableHook(vt[16]);
-}
+void testWindow(HWND w) { gameWindow = w; }
 static DWORD WINAPI worker(void*) {
     for (;; Sleep(50)) {
         const std::string path = dir + "\\cmd.txt";
@@ -131,7 +97,8 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* e) {
     if (e->ExceptionRecord->ExceptionCode == 0xC0000005) {
         const CONTEXT* c = e->ContextRecord; char mod[MAX_PATH]{}, line[700]; HMODULE m = nullptr;
         GetModuleHandleExA(6, reinterpret_cast<const char*>(c->Eip), &m); GetModuleFileNameA(m, mod, MAX_PATH);
-        sprintf_s(line, "[crash] eip %08lx %s access %08lx eax %08lx ecx %08lx esi %08lx edi %08lx\n", c->Eip, mod, (DWORD)e->ExceptionRecord->ExceptionInformation[1], c->Eax, c->Ecx, c->Esi, c->Edi);
+        if (m == GetModuleHandleA("kernel32") || m == GetModuleHandleA("kernelbase")) return EXCEPTION_CONTINUE_SEARCH; // IsBadReadPtr probes
+        sprintf_s(line, "[crash] eip %08lx (+%lx) %s access %08lx eax %08lx ecx %08lx esi %08lx edi %08lx\n", c->Eip, c->Eip - reinterpret_cast<DWORD>(m), mod, (DWORD)e->ExceptionRecord->ExceptionInformation[1], c->Eax, c->Ecx, c->Esi, c->Edi);
         modLog(line);
         const DWORD* sp = reinterpret_cast<const DWORD*>(c->Esp); std::string s;
         for (int i = 0, n = 0; i < 400 && n < 20 && !IsBadReadPtr(sp + i, 4); ++i)

@@ -16,8 +16,12 @@ Mission Select > mission > "Mode: Play as the enemy" in the difficulty window.
 
 ## Survival (MW3 style)
 
-Main menu > SURVIVAL: endless waves on 16 CoD4 multiplayer maps, in MW3's four tiers (a tier opens at rank 1 / 7 / 14 / 24;
-the list shows each map's best wave). Always at Regular difficulty.
+Main menu > Survival: endless waves on 16 CoD4 multiplayer maps, in MW3's four tiers (a tier opens at rank 1 / 7 / 14 / 24).
+Always at Regular difficulty. The Survival screen is MW3's map select in CoD4's look: a picture tile per map by tier (locked ones
+dimmed with the rank that opens them), a details panel for the highlighted map (picture, tier, difficulty, best wave, place,
+enemies, deploy or locked line) and a rank panel (insignia, rank, XP bar, next unlock). Mouse, arrows/gamepad, Enter, Esc/Back.
+Deploying shows a loading screen drawn by the DLL over the game's (map picture, Survival, tier, name, place, enemies, progress of
+the zone read), from the level's load film until the level starts.
 
 - Tier 1: Showdown, Crash, Vacant, Wet Work (cargoship)
 - Tier 2: Chinatown (carentan), Backlot, Bog, District (citystreets)
@@ -32,8 +36,10 @@ Waves follow MW3's tier tables (`survival/common/maps/_cod4mod_survival_tables.g
 martyrdom soldiers (a live grenade on death), RPG soldiers, a juggernaut stand-in (LMG or shotgun soldier with 1000 health) and
 Mi-28 attack helicopters that circle the player and fire bursts (killable by bullets and rockets, explosives count double, pays the
 MW3 chopper reward). Waves past the table repeat its last waves and grow harder. The AI hunts the player; stragglers are moved closer
-out of sight. Wave 1 waits until the player moves or holds Use ("Move or hold USE to start").
-The player has 200 health and 250 armor and starts with an M9 and frags. Kills, headshots and the wave bonus pay money and XP (1:1).
+out of sight. Groups (squads of up to 3, specials two at a time, MW3's reinforcement squad) come one after another: the first two
+at once, then one when there is room under the alive cap (8 + wave / 3 + tier - 1, at most 14) and 6 s have passed; the log
+shows "wave N group g/G ... alive A cap C" and "wave N alive A left L" every 3 s. Wave 1 waits until the player moves or holds Use ("Move or hold USE to start").
+The player has 400 health (4x MW3's base; damage counts 1:1, it regenerates as CoD4's) and 250 armor and starts with an M9 and frags. Kills, headshots and the wave bonus pay money and XP (1:1).
 XP and the 50 MW3 ranks are kept in `cod4mod_surv_xp` (config), the best wave per map in `cod4mod_surv_best_<map>`.
 Between waves 30 s, or hold Use away from a crate to start the next wave sooner.
 Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns: pistols, SMGs,
@@ -42,13 +48,21 @@ Javelin, armor, self-revive) and air support (airstrike, friendly SAS squad).
 Self-revive ($4000; tiers 1-3 start with one): a fatal hit puts the player in last stand, prone with his pistol;
 a kill or the filled bar gets him up with his weapons back, otherwise he bleeds out. The end summary counts only money and XP earned in play.
 Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.
-Death shows a summary; hold Use to play again, or the game returns to the main menu after 20 s.
+Death shows a summary (performance: kills, headshots, accuracy, damage taken, time; rewards: money, XP, rank insignia and bar;
+best wave); hold Use to play again, or the game returns to the main menu after 20 s.
+
+HUD (MW3's layout, CoD4's fonts): CoD4 multiplayer's rotating minimap top left (the DLL rebuilds the SP compass menu from MP's
+parts in Survival; red dots for enemies that fired in the last 2 s, armory and helicopter icons, drawn as compass items), wave
+and enemies top centre, armor bar, money, rank insignia and XP bar bottom left, self-revive by the ammo, kill money "+N" by the
+crosshair, hit markers with their tick on every hit, wave start/end splashes and MW3's wave bonus list (time, wave, kills,
+headshots, accuracy, damage taken). Armory lists show the highlighted item's picture (the weapon's HUD icon, found by the DLL).
+Being hit kicks the view far less (bg_viewKickScale 0.05, as MW3 lowers it); the DLL restores the defaults outside Survival.
 
 How the multiplayer maps become single-player levels (`tools/port_mp_map.py`):
 
 - Each level is a fastfile `survival/zone/surv_<map>.ff` built with OpenAssetTools' Linker from the MP map's own zone: its
   clip map, com/gfx world and entities are copied under the SP name, and a single-player `gameworldsp` (path nodes) is created.
-  The DLL loads `surv_*` fastfiles from `survivalzone` and the level script from `survivalsurv_<map>maps`.
+  The DLL loads `surv_*` fastfiles from `survival\zone` and the level script from `survival\surv_<map>\maps`.
 - Path nodes: the map's collision (brushes, terrain, static models; solid, player, monster and AI clip) is read from the clip map;
   a grid flood fill from the MP spawn points places a node every 64 units where a standing AI fits, links neighbours it can walk
   between (steps up to 18 units, slopes, headroom), lifts nodes clear of sloped floors, adds traverses between nearby
@@ -63,13 +77,15 @@ How the multiplayer maps become single-player levels (`tools/port_mp_map.py`):
 Rebuild: clone OpenAssetTools v0.34.1 into `tools/oat-src` (not tracked), `git apply ../oat-src.patch` there (this project's IW3
 map-port additions in `src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp`), copy `tools/oat_build_linker.bat` to `tools/oat-src/build_linker.bat`
 and run it (Visual Studio 2022, 32-bit), then
-`python -B tools/port_mp_map.py all` (or one map: `python -B tools/port_mp_map.py backlot`). It also writes
+`python -B tools/port_mp_map.py all` (or one map: `python -B tools/port_mp_map.py backlot`; only the menu zone: `ui`). It also writes
 `src/survival_maps.h` (the menu's map list); rebuild the DLL after changing the tiers. Work files go to `mp_port/`
-(node caches per map in `mp_port/dump/<mp map>/nodes.pkl`).
+(node caches per map in `mp_port/dump/<mp map>/nodes.pkl`). `survival/zone/mod.ff` holds the menu, loading screen and HUD
+materials (map pictures, minimaps, rank insignia, minimap icons; their images stream from the game's own iwd files); the DLL
+loads it as the game's mod zone. Maps whose vision file is not in SP's common zone (Broadcast, Chinatown) get it from the MP zone.
 
 - Test aids: `cod4mod_surv_fast 1` (8 s intermission), `cod4mod_surv_open 1` (all armories open),
   `cod4mod_surv_cmd` go, ready, killall, near, god, die, cash N, xp N, wave N, warp N (to armory N), buy N, next, prev, buyrow, close, mark,
-  revives N, lookheli (aim at a helicopter), shootheli (kill one). Test cash/xp is not counted in the summary.
+  revives N, lookheli (aim at a helicopter), shootheli (kill one), aim / aimoff (the view follows the nearest enemy in sight). Test cash/xp is not counted in the summary.
   The log line "surv t ..." every 10 s gives the nearest enemy and the compass sector of each enemy within 700 units.
 - `tools/survival.py` holds the shop table (`shop()`) and writes the shared `_introscreen.gsc`/`_autosave.gsc` patches;
   the core is `survival/common/maps/_cod4mod_survival*.gsc`.

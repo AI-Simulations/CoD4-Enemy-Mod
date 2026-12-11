@@ -37,7 +37,18 @@ preload()
 			it.cost = int( c[ 3 ] );
 			it.rank = int( c[ 4 ] );
 			if ( it.kind == "weapon" || it.kind == "grenade" || it.kind == "claymore" || it.kind == "c4" )
+			{
 				precacheitem( it.weapon ); // the MP-map levels load the whole armory; SP wants each weapon precached
+				it.icon = logstring( "icon " + it.weapon ); // the d3d9.dll answers with the weapon's HUD icon material
+			}
+			else if ( it.kind == "ammo" )
+				it.icon = "compass_objpoint_ammo";
+			else if ( it.kind == "airstrike" )
+				it.icon = "compass_objpoint_airstrike";
+			if ( isdefined( it.icon ) && it.icon != "" )
+				precacheshader( it.icon );
+			else
+				it.icon = undefined;
 			level.surv_items[ a ][ level.surv_items[ a ].size ] = it;
 		}
 	}
@@ -89,6 +100,7 @@ unlock_armory( a )
 		return;
 	crate.surv_open = true;
 	crate.surv_icon.color = level.surv_armory_colors[ a ];
+	// MW3 shows the open armories on the minimap: maps\_cod4mod_survival::minimap_dots draws them
 	maps\_cod4mod_survival::splash( level.surv_armory_titles[ a ] + " UNLOCKED", "", level.surv_armory_colors[ a ] );
 	maps\_cod4mod_survival::log_line( "armory " + a + " unlocked at " + crate.origin );
 }
@@ -234,6 +246,16 @@ open_menu( crate )
 		m[ "state" + r ] = menu_text( 450, top + 36 + r * 16, 1.0, "", ( 1, 0.6, 0.5 ) );
 		m[ "state" + r ].alignx = "right";
 	}
+	// the highlighted item's picture beside the list (MW3's armory shows the weapon), where the level has an icon for it
+	m[ "pic_back" ] = maps\_cod4mod_survival::bar_elem( 464, 240, 140, 92, ( 0, 0, 0 ), 0.75 ); // y is the middle
+	m[ "pic_back" ].horzalign = "fullscreen";
+	m[ "pic_back" ].vertalign = "fullscreen";
+	m[ "pic" ] = maps\_cod4mod_survival::bar_elem( 470, 232, 128, 64, ( 1, 1, 1 ), 0 );
+	m[ "pic" ].horzalign = "fullscreen";
+	m[ "pic" ].vertalign = "fullscreen";
+	m[ "pic" ].sort = 6;
+	m[ "pic_name" ] = menu_text( 534, 276, 1.1, "", ( 1, 1, 1 ) );
+	m[ "pic_name" ].alignx = "center";
 	m[ "info" ] = menu_text( 320, top + h - 26, 1.1, "", ( 1, 0.85, 0.3 ) );
 	m[ "info" ].alignx = "center";
 	m[ "keys" ] = menu_text( 320, top + h - 12, 1.0, "FIRE next    AIM previous    USE buy    MELEE close", ( 0.8, 0.8, 0.8 ) );
@@ -313,6 +335,15 @@ menu_draw( items, sel )
 		m[ "name" + r ].color = color;
 	}
 	m[ "sel" ].y = self.surv_menu_top + 36 + ( sel - first ) * 16;
+	it = items[ sel ];
+	if ( isdefined( it.icon ) )
+	{
+		m[ "pic" ] setshader( it.icon, 128, 64 );
+		m[ "pic" ].alpha = 1;
+	}
+	else
+		m[ "pic" ].alpha = 0;
+	m[ "pic_name" ] settext( it.name );
 	m[ "cash" ] setvalue( self.surv_cash );
 }
 

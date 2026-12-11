@@ -220,3 +220,15 @@ rank_name( rank )
 	roman = strtok( "I II III IV", " " );
 	return names[ group ] + " " + roman[ step ];
 }
+
+// CoD4 multiplayer rank insignia for each rank group (rank_name's groups), from survival\zone\mod.ff
+rank_icon( rank )
+{
+	icons = strtok( "rank_pfc1 rank_cpl1 rank_sgt1 rank_ssgt1 rank_gysgt1 rank_msgt1 rank_mgysgt1 rank_mgysgt1 rank_mgysgt1 rank_2ndlt1 rank_1stlt1 rank_capt1 rank_maj1 rank_ltcol1 rank_col1 rank_bgen1 rank_majgen1 rank_ltgen1 rank_gen1", " " );
+	first = strtok( "0 3 6 9 12 15 18 21 24 27 30 33 36 39 43 46 47 48 49", " " );
+	group = 0;
+	for ( i = 0; i < first.size; i++ )
+		if ( rank >= int( first[ i ] ) )
+			group = i;
+	return icons[ group ];
+}
