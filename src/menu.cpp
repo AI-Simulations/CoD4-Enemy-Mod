@@ -410,16 +410,17 @@ void survivalCompass(bool on) {
     // the markers go under the player's arrow: the script's HUD elements would be drawn under the minimap
     ui::Item* player = c.list.back();
     c.list.pop_back();
-    struct Marker { const char* material; float size, r, g, b; int count; };
-    for (const Marker& k : {Marker{"white", 4, 1, 0.15f, 0.1f, 24}, Marker{"compass_objpoint_ammo", 12, 1, 1, 1, 2},
-             Marker{"compass_objpoint_airstrike", 12, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 1, 1, 1, 3}}) {
+    struct Marker { const char* material; float w, h, r, g, b; int count; };
+    // the armories by type: weapons (a rifle), equipment (a grenade), air support (a jet)
+    for (const Marker& k : {Marker{"white", 4, 4, 1, 0.15f, 0.1f, 24}, Marker{"surv_mm_weapons", 18, 9, 1, 1, 1, 1}, Marker{"surv_mm_equipment", 11, 11, 1, 1, 1, 1},
+             Marker{"compass_objpoint_airstrike", 13, 13, 1, 1, 1, 1}, Marker{"compass_objpoint_helicopter", 16, 16, 1, 1, 1, 3}}) {
         void* mat = material(k.material);
         for (int n = 0; n < k.count; ++n) {
             c.own.push_back(*like);
             ui::Item* i = &c.own.back();
             i->window.ownerDraw = 151; // the compass back: paints the item's material (the HUD paints owner-drawn items only)
             i->window.background = mat;
-            i->window.rect = i->window.rectClient = {-1000, 0, k.size, k.size, 0, 0};
+            i->window.rect = i->window.rectClient = {-1000, 0, k.w, k.h, 0, 0};
             i->window.name = "";
             i->window.foreColor[0] = k.r, i->window.foreColor[1] = k.g, i->window.foreColor[2] = k.b, i->window.foreColor[3] = 1;
             c.list.push_back(i);

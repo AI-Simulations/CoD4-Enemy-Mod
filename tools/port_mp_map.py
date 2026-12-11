@@ -589,7 +589,14 @@ def ui_zone():
         m["stateBits"][0]["depthTest"] = "disabled"
         m["stateBits"][0]["cullFace"] = "none"
         json.dump(m, open(os.path.join(src, "materials", n + ".json"), "w"), indent=4)
-    names = names + list(ways)
+    # the armories on the minimap, each by its type: a rifle, a grenade (2D copies of the same pictures; the jet is SP's
+    # compass_objpoint_airstrike)
+    marks = {"surv_mm_weapons": "hud_m4carbine", "surv_mm_equipment": "grenadeicon"}
+    for n, image in marks.items():
+        m = json.loads(json.dumps(base))
+        m["textures"][0]["image"] = image
+        json.dump(m, open(os.path.join(src, "materials", n + ".json"), "w"), indent=4)
+    names = names + list(ways) + list(marks)
     open(os.path.join(src, "zone_source", "mod.zone"), "w", newline="\n").write(">game,IW3\n\n" + "".join("material,%s\n" % n for n in names))
     code, log = run([LINKER, "--no-color", "-b", src, "--asset-search-path", src, "--output-folder", OUT, "-l", os.path.join(ZONE, "code_post_gfx.ff"), "mod"])
     if code or not os.path.exists(os.path.join(OUT, "mod.ff")):

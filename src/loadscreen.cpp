@@ -168,9 +168,9 @@ void drawLoading(IDirect3DDevice9* d) {
         solid(d);
         quad(d, 0, 0, W, H, rgba(0, 0, 0, 1), rgba(0, 0, 0, 1));
         if (IDirect3DTexture9* t = assets.picture[mapIndex]) { // the whole screen, cropped to keep the picture's shape
-            D3DSURFACE_DESC td{};
-            t->GetLevelDesc(0, &td);
-            const float aspect = td.Height ? static_cast<float>(td.Width) / td.Height : 1.0f;
+            // MP's loadscreen_mp_<map> pictures are 4:3 art squeezed into 1024 x 1024 (MP draws them over the whole 640 x 480
+            // screen), so their shape is 4:3, not the texture's 1:1
+            const float aspect = 4.0f / 3.0f;
             float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
             if (W / H > aspect) { const float cut = (1 - aspect * H / W) / 2; v0 = cut, v1 = 1 - cut; }
             else { const float cut = (1 - W / H / aspect) / 2; u0 = cut, u1 = 1 - cut; }
@@ -277,6 +277,14 @@ void loadScreenAssets() {
     for (int i = 0; i < kSurvivalMapCount; ++i) {
         const std::string image = std::string("loadscreen_mp_") + (kSurvivalMaps[i].map + 5);
         assets.picture[i] = texture(static_cast<const Material*>(gameAsset(kMaterial, image.c_str())), image.c_str());
+        if (IDirect3DTexture9* t = assets.picture[i]) {
+            const GfxImage* g = static_cast<const Material*>(gameAsset(kMaterial, image.c_str()))->textures[0].image;
+            D3DSURFACE_DESC td{}; t->GetLevelDesc(0, &td);
+            char line[260];
+            sprintf_s(line, "[mod] load screen picture %s: image %ux%u picmip %d,%d noPicmip %d category %d, texture %ux%u format %08x levels %lu\n", image.c_str(),
+                g->width, g->height, g->picmip[0], g->picmip[1], g->noPicmip, g->category, td.Width, td.Height, static_cast<unsigned>(td.Format), t->GetLevelCount());
+            modLog(line);
+        }
     }
     assets.title = font("fonts/objectiveFont");
     assets.text = font("fonts/normalFont");

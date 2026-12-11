@@ -62,6 +62,19 @@ and enemies top centre, armor bar, money, rank insignia and XP bar bottom left, 
 crosshair, hit markers with their tick on every hit, wave start/end splashes and MW3's wave bonus list (time, wave, kills,
 headshots, accuracy, damage taken). Armory lists show the highlighted item's picture (the weapon's HUD icon, found by the DLL).
 Being hit kicks the view far less (bg_viewKickScale 0.05, as MW3 lowers it); the DLL restores the defaults outside Survival.
+Health and damage follow MW3 Special Ops on Regular (solo): 400 health, damage x 100/350 (player_damageMultiplier), melee x 0.5,
+health back to full 2 s after the last hit (4.5 s after falling to 2 % or less); the first hit that would kill leaves the
+player at 2 health, unable to die for 3 s (again after a full recovery). Armor (250) takes a whole hit before health does.
+AI bullets deal MW3's damage for the matching weapon (e.g. AK-47 49 to 25 over 1250-1800 units, MP5 42 to 20 over 600-800),
+x 100/350; each extra enemy aiming at the player cuts their accuracy x 0.6 (MW3's attacker count rule, up to 3); shotgun
+enemies lose accuracy past 350 units. Test: wave-1 fire broke the armor in 22 hits (about 11 each) and killed in 34 more.
+Survival plays with MW3's feel: each gun takes MW3's class median (the iw5 guns) where it is faster than CoD4's (aim in/out,
+sprint in/out, raise, drop, quick raise/drop, reload), at least MW3's move speeds, and MW3's lower vertical view kick (the
+DLL's weaponFeel logs every change); the sprint lasts 12.8 s (player_sprintTime, CoD4 4); aiming (held or toggled) ends a
+sprint and the sprint picks up again when the aim ends with the key still down (CoD4 runs on and ignores the aim).
+The armories are MW3-style terminals (crates with a 3D icon by type through walls and a minimap icon, always shown).
+The loading screen draws MP's 1024x1024 loadscreen picture as the 4:3 art it is (cropped to fill, linear filtering).
+Test command `set cod4mod_surv_cmd hurt N` / `move N` (test DLL) log health / ground speed traces.
 
 How the multiplayer maps become single-player levels (`tools/port_mp_map.py`):
 

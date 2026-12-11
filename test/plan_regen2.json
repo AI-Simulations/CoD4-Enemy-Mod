@@ -1,0 +1,52 @@
+{
+ "seconds": 60,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   28,
+   "set cod4mod_surv_cmd revives 0"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 1000"
+  ],
+  [
+   30,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 1000"
+  ],
+  [
+   40,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 1350"
+  ],
+  [
+   41,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 300"
+  ],
+  [
+   42,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 300"
+  ],
+  [
+   46,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 300"
+  ]
+ ]
+}

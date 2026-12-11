@@ -78,6 +78,7 @@ start()
 {
 	level.early_level[ level.script ] = false; // _gameskill's take-cover hint looks the level up there (campaign levels only)
 	setdvar( "cod4mod_surv_again", "devmap " + level.script ); // Restart Survival and Play Again (the d3d9.dll's pause menu rows)
+	logstring( "feel " + level.surv.level_weapons ); // MW3 aim, sprint, raise and reload times (d3d9.dll weaponFeel)
 	cfg = level.surv;
 	p = level.player;
 	wait 0.05;
@@ -118,6 +119,8 @@ start()
 	loadout();
 	health_setup();
 	p thread health_keep();
+	p thread health_regen();
+	p thread attacker_accuracy();
 	p thread armor_think();
 	p thread death_watch();
 	p thread shots_think();
@@ -228,6 +231,134 @@ health_setup()
 	p.surv_last_health = p.health;
 }
 
+// test aid: the health every 0.25 s for 9 s after a "hurt"
+health_trace()
+{
+	self notify( "health_trace" );
+	self endon( "health_trace" );
+	t0 = gettime();
+	s = "";
+	for ( i = 0; i < 36; i++ )
+	{
+		s += " " + self.health;
+		wait 0.25;
+	}
+	log_line( "health trace (0.25 s):" + s + " maxhealth " + self.maxhealth + " hurt " + self.surv_hurt_time + " now " + gettime() + " downed " + isdefined( self.surv_downed ) );
+}
+
+// test aid: the ground speed every 0.1 s for n s (sprint measurements), then the movement dvars
+speed_trace( n )
+{
+	s = "";
+	last = self.origin;
+	for ( i = 0; i < n * 10; i++ )
+	{
+		wait 0.1;
+		d = self.origin - last;
+		self setorigin( last ); // back to the start: a straight run never meets a wall
+		s += " " + int( length( ( d[ 0 ], d[ 1 ], 0 ) ) * 10 );
+	}
+	log_line( "speed trace (0.1 s):" + s );
+	v = "";
+	foreach_dvar = strtok( "g_speed player_sprintTime player_sprintSpeedScale player_sprintMinTime player_sprintRechargePause player_adsExitDelay player_backSpeedScale player_strafeSpeedScale jump_height player_meleeRange aim_automelee_range bg_viewKickScale", " " );
+	for ( i = 0; i < foreach_dvar.size; i++ )
+		v += " " + foreach_dvar[ i ] + " " + getdvar( foreach_dvar[ i ] );
+	log_line( "move dvars:" + v );
+}
+
+// MW3 Special Ops health on Regular, solo (_gameskill solo_player_in_special_ops): damage x 100/350, health back to full
+// 2 s after the last hit (4.5 s after falling to 2 % or less, red flashing); the first time a hit
+// would kill, the player cannot die for 3 s (death invulnerable time, again after a full recovery); melee x 0.5.
+// _gameskill's own regeneration does not run in Survival, so this replaces it.
+health_regen()
+{
+	level endon( "surv_over" );
+	self.surv_hurt_time = 0;
+	for ( n = 0; ; n++ )
+	{
+		if ( n % 20 == 0 )
+		{
+			setsaveddvar( "player_damageMultiplier", 100 / 350 ); // _gameskill sets CoD4's 100/275 at load
+			setsaveddvar( "player_meleeDamageMultiplier", 0.5 );
+		}
+		wait 0.05;
+		if ( isdefined( self.surv_downed ) || self.health <= 0 )
+			continue;
+		if ( self.health >= self.maxhealth )
+		{
+			self.surv_very_hurt = undefined;
+			self.surv_dit_used = undefined;
+			continue;
+		}
+		if ( self.health <= self.maxhealth * 0.02 )
+			self.surv_very_hurt = true;
+		since = gettime() - self.surv_hurt_time;
+		if ( since < 2000 )
+			continue;
+		if ( isdefined( self.surv_very_hurt ) && since < 4500 )
+			continue;
+		self set_health( self.maxhealth );
+		self.surv_last_health = self.health;
+		if ( self.health >= self.maxhealth )
+			log_line( "regen full " + ( gettime() - self.surv_hurt_time ) + " ms after the last hit" );
+	}
+}
+
+// A player's health set from a script sets its maxhealth to the same value, and setnormalhealth scales by the engine's
+// own 100: set the health, then the maxhealth back to 400.
+set_health( v )
+{
+	self.health = int( min( 400, max( 1, v ) ) );
+	self.maxhealth = 400;
+}
+
+// MW3 Special Ops sets ai_accuracy_attackercountDecrease 0.6: each further enemy shooting at the player aims worse.
+// CoD4 has no such dvar; the player's attackeraccuracy does it (counted up to 3 attackers: x1, x0.6, x0.36).
+attacker_accuracy()
+{
+	level endon( "surv_over" );
+	for ( ;; )
+	{
+		n = 0;
+		ai = getaiarray( "axis" );
+		for ( i = 0; i < ai.size; i++ )
+			if ( isdefined( ai[ i ].enemy ) && ai[ i ].enemy == self && ai[ i ] cansee( self ) )
+				n++;
+		f = 1;
+		for ( i = 1; i < min( n, 3 ); i++ )
+			f *= 0.6;
+		self.attackeraccuracy = f;
+		self.surv_attackers = n;
+		wait 0.25;
+	}
+}
+
+// An AI bullet hits as hard as the MW3 Survival enemy's gun that stands for the CoD4 one (iw5_*_mp damage, linear from
+// maxDamageRange to minDamageRange), times _gameskill's 100/350. CoD4's single-player AI rifles hit about twice as hard.
+mw3_hit( weapon, dist )
+{
+	w = tolower( weapon );
+	pairs = strtok( "ak74u:42,17,600,750 ak47:49,25,1250,1800 g36c:40,25,900,1600 g3:49,25,800,1900 m4:42,20,800,1400 m16:45,25,1000,2000 m14:75,49,1000,2000 mp5:42,20,600,800 uzi:35,20,400,600 p90:42,20,600,750 skorpion:30,20,900,1500 rpd:40,25,1200,1600 m60:50,30,700,1500 saw:40,25,750,1500 winchester:25,5,400,700 m1014:25,5,400,700 beretta:49,17,550,800 usp:40,17,450,1000 colt:40,17,450,1000 deserteagle:49,25,350,1200 dragunov:70,70,4000,5000 m40a3:98,98,4000,5000 remington:98,98,4000,5000 barrett:98,98,4000,5000", " " );
+	for ( i = 0; i < pairs.size; i++ )
+	{
+		kv = strtok( pairs[ i ], ":" );
+		if ( !issubstr( w, kv[ 0 ] ) )
+			continue;
+		v = strtok( kv[ 1 ], "," );
+		hi = int( v[ 0 ] );
+		lo = int( v[ 1 ] );
+		near = int( v[ 2 ] );
+		far = int( v[ 3 ] );
+		d = hi;
+		if ( dist >= far )
+			d = lo;
+		else if ( dist > near )
+			d = hi + ( lo - hi ) * ( dist - near ) / ( far - near );
+		return int( max( 1, d * 100 / 350 + 0.5 ) );
+	}
+	return undefined;
+}
+
 health_keep()
 {
 	level endon( "surv_over" );
@@ -268,31 +399,64 @@ armor_think()
 			continue;
 		}
 		before = self.surv_last_health;
+		engine = amount;
+		mapped = false;
+		if ( isdefined( attacker ) && isai( attacker ) && isdefined( attacker.weapon ) && ( type == "MOD_RIFLE_BULLET" || type == "MOD_PISTOL_BULLET" ) )
+		{
+			mw3 = mw3_hit( attacker.weapon, distance( attacker.origin, self.origin ) );
+			if ( isdefined( mw3 ) )
+			{
+				amount = mw3;
+				mapped = true;
+			}
+		}
 		loss = amount;
 		if ( self.surv_armor > 0 )
 		{
 			soak = int( min( amount, self.surv_armor ) );
 			self.surv_armor -= soak;
 			loss -= soak;
-			if ( self.health > 1 || loss <= 0 )
-				self.health = int( min( self.maxhealth, self.health + soak ) ); // the engine took it all: give back what the armor held
 			if ( self.surv_armor <= 0 )
 				level thread armor_broken();
 		}
 		self.surv_wave_damage += amount;
 		self.surv_damage_taken += amount;
 		left = before - loss;
+		if ( loss > 0 )
+			self.surv_hurt_time = gettime();
 		// the engine cuts a hit at its own health: a hit that took all of it was bigger than what is left
-		if ( self.health <= 1 && loss > 0 )
+		if ( self.health <= 1 && loss > 0 && !mapped )
 			left = 0;
+		if ( left > 0 )
+			self set_health( left ); // the health the script counted, whatever the engine took
 		if ( isdefined( self.surv_god ) )
 		{
 			left = before; // test aid: hits only wear the armor
-			self.health = int( max( 2, before ) );
+			self set_health( max( 2, before ) );
 		}
 		if ( !isdefined( type ) )
 			type = "?";
-		log_line( "hit " + amount + " " + type + " armor " + self.surv_armor + " health " + int( before ) + " -> " + int( left ) );
+		by = "";
+		if ( isdefined( attacker ) && isai( attacker ) && isdefined( attacker.weapon ) )
+			by = " by " + attacker.weapon + " at " + int( distance( attacker.origin, self.origin ) ) + " of " + self.surv_attackers;
+		if ( mapped )
+			by += " (CoD4 " + engine + ")";
+		log_line( "hit " + amount + " " + type + by + " t " + int( ( gettime() - level.surv_start_time ) / 100 ) / 10 + " armor " + self.surv_armor + " health " + int( before ) + " -> " + int( left ) );
+		// death invulnerable time: the first lethal hit leaves the player at the edge for 3 s
+		if ( left <= 0 && !isdefined( self.surv_god ) )
+		{
+			if ( !isdefined( self.surv_dit_used ) )
+			{
+				self.surv_dit_used = true;
+				self.surv_dit_end = gettime() + 3000;
+				log_line( "death invulnerable for 3 s" );
+			}
+			if ( gettime() < self.surv_dit_end && type != "MOD_SUICIDE" )
+			{
+				left = 2;
+				self set_health( 2 );
+			}
+		}
 		if ( left <= 0 && self.surv_revives > 0 )
 		{
 			self.surv_revives--;
@@ -304,7 +468,7 @@ armor_think()
 		}
 		if ( left <= 0 )
 		{
-			self.health = 1;
+			self set_health( 1 );
 			level thread game_over();
 			return;
 		}
@@ -991,8 +1155,7 @@ minimap_dots()
 			log_line( "minimap enemies " + shown + " of " + ai.size + " alive" );
 		if ( isdefined( level.surv_armories ) )
 			for ( i = 0; i < level.surv_armories.size; i++ )
-				if ( isdefined( level.surv_armories[ i ].surv_open ) && level.surv_armories[ i ].surv_open )
-					s += minimap_place( "a" + i, level.surv_armories[ i ].origin, p.origin, f, r, scale, true );
+				s += minimap_place( "a" + i, level.surv_armories[ i ].origin, p.origin, f, r, scale, true ); // always, locked ones too (on the edge when far)
 		if ( isdefined( level.surv_heli_list ) )
 			for ( i = 0; i < level.surv_heli_list.size; i++ )
 				if ( isdefined( level.surv_heli_list[ i ] ) && level.surv_heli_list[ i ].health > 0 )
@@ -1292,6 +1455,13 @@ test_commands()
 			case "shootheli":
 				maps\_cod4mod_survival_ai::shoot_heli();
 				break;
+			case "hurt":
+				level.player dodamage( int( a[ 1 ] ), level.player.origin + ( 200, 0, 40 ) ); // the engine scales it by player_damageMultiplier
+				level.player thread health_trace();
+				break;
+			case "move":
+				level.player thread speed_trace( int( a[ 1 ] ) );
+				break;
 			case "revives":
 				level.player.surv_revives = int( a[ 1 ] );
 				hud_update();
@@ -1305,6 +1475,8 @@ test_commands()
 			case "die":
 				level.player.surv_god = undefined;
 				level.player.surv_armor = 0;
+				level.player.surv_dit_used = true; // no death invulnerable time
+				level.player.surv_dit_end = 0;
 				level.player dodamage( 100000, level.player.origin ); // the engine scales script damage down
 				break;
 			case "wave":

@@ -708,6 +708,20 @@ kind_of( type )
 	return "rifle";
 }
 
+// MW3's easy and martyrdom soldiers carry shotguns (1887, USAS12): what they fire lands up close only. CoD4's stand-ins
+// hold rifles, so their accuracy follows a shotgun's reach: the table's within 350 units, down to 15 % of it at 900.
+shotgun_reach( base )
+{
+	self endon( "death" );
+	for ( ;; )
+	{
+		d = distance( self.origin, level.player.origin );
+		f = 1 - ( d - 350 ) / 550 * 0.85;
+		self.baseaccuracy = base * max( 0.15, min( 1, f ) );
+		wait 0.5;
+	}
+}
+
 // ---------------------------------------------------------------------------------
 //	Enemy setup (MW3 setup_attributes) and behaviour: hunt the player, stragglers pushed closer
 // ---------------------------------------------------------------------------------
@@ -735,6 +749,8 @@ setup_enemy( type )
 	{
 		self.a.disableLongDeath = true;
 		self.baseaccuracy = info.accuracy * ( 1 + level.surv_repeated * 0.2 );
+		if ( ( type == "easy" || type == "martyrdom" ) && !issubstr( tolower( self.weapon ), "winchester" ) && !issubstr( tolower( self.weapon ), "m1014" ) )
+			self thread shotgun_reach( self.baseaccuracy );
 		self.moveplaybackrate = min( info.speed * ( 1 + level.surv_repeated * 0.05 ), 1.25 );
 		self.grenadeammo = 1;
 		if ( type == "easy" )

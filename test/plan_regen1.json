@@ -1,0 +1,38 @@
+{
+ "seconds": 64,
+ "args": [],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   28,
+   "set cod4mod_surv_cmd revives 0"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 700"
+  ],
+  [
+   38,
+   "set cod4mod_surv_cmd hurt 1000"
+  ],
+  [
+   48,
+   "set cod4mod_surv_cmd hurt 1300"
+  ],
+  [
+   50,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd hurt 400"
+  ],
+  [
+   60,
+   "test_shot"
+  ]
+ ]
+}

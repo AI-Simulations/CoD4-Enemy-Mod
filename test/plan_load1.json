@@ -1,0 +1,25 @@
+{
+ "seconds": 30,
+ "args": [
+  "+set",
+  "r_picmip",
+  "0",
+  "+set",
+  "r_mode",
+  "1280x720"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   18,
+   "test_shot"
+  ],
+  [
+   19.5,
+   "test_shot"
+  ]
+ ]
+}

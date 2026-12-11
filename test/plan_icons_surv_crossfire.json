@@ -1,0 +1,70 @@
+{
+ "seconds": 42,
+ "args": [
+  "+set",
+  "r_mode",
+  "1280x720"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000;set cod4mod_surv_open 1"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_crossfire"
+  ],
+  [
+   27,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   30,
+   "test_shot"
+  ],
+  [
+   30.5,
+   "+right"
+  ],
+  [
+   31.55,
+   "-right"
+  ],
+  [
+   32.5,
+   "test_shot"
+  ],
+  [
+   33,
+   "+right"
+  ],
+  [
+   34.05,
+   "-right"
+  ],
+  [
+   35,
+   "test_shot"
+  ],
+  [
+   35.5,
+   "+right"
+  ],
+  [
+   36.55,
+   "-right"
+  ],
+  [
+   37.5,
+   "test_shot"
+  ],
+  [
+   38,
+   "+right"
+  ],
+  [
+   39.05,
+   "-right"
+  ]
+ ]
+}

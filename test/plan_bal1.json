@@ -1,0 +1,23 @@
+{
+ "seconds": 180,
+ "args": [],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 0"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   28,
+   "set cod4mod_surv_cmd revives 0"
+  ],
+  [
+   29,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd go"
+  ]
+ ],
+ "until": "surv game over"
+}

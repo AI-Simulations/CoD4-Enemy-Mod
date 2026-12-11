@@ -1,0 +1,92 @@
+{
+ "seconds": 56,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   16,
+   "set cod4mod_surv_xp 60000"
+  ],
+  [
+   17,
+   "set cod4mod_enemy 2;devmap surv_backlot"
+  ],
+  [
+   30,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   31,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd move 10"
+  ],
+  [
+   31.3,
+   "+forward;+breath_sprint"
+  ],
+  [
+   33,
+   "+speed_throw"
+  ],
+  [
+   34.5,
+   "test_shot"
+  ],
+  [
+   35,
+   "-speed_throw"
+  ],
+  [
+   37,
+   "+toggleads_throw"
+  ],
+  [
+   37.2,
+   "-toggleads_throw"
+  ],
+  [
+   38.5,
+   "test_shot"
+  ],
+  [
+   39,
+   "+toggleads_throw"
+  ],
+  [
+   39.2,
+   "-toggleads_throw"
+  ],
+  [
+   41,
+   "-breath_sprint;-forward"
+  ],
+  [
+   44,
+   "set cod4mod_surv_cmd x;set cod4mod_surv_cmd move 6"
+  ],
+  [
+   44.3,
+   "+forward;+speed_throw"
+  ],
+  [
+   45.5,
+   "+breath_sprint"
+  ],
+  [
+   47,
+   "-speed_throw"
+  ],
+  [
+   50,
+   "-breath_sprint;-forward"
+  ]
+ ]
+}
