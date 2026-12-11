@@ -140,6 +140,9 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS* e) {
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
+// A game on the hidden desktop must not confine or move the user's real cursor.
+static BOOL WINAPI noClip(const RECT*) { return TRUE; }
+static BOOL WINAPI noCursorPos(int, int) { return TRUE; }
 static int WINAPI onMessageBox(HWND, const char* text, const char* title, UINT) {
     modLog(std::string("[box] ") + t(title) + ": " + t(text) + "\n");
     return IDNO;
@@ -152,6 +155,11 @@ void installTestHooks() {
     MH_EnableHook(reinterpret_cast<void*>(0x532CF0));
     void* box = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "MessageBoxA"));
     static void* boxOriginal; MH_CreateHook(box, reinterpret_cast<void*>(onMessageBox), &boxOriginal); MH_EnableHook(box);
+    static void *clipOriginal, *posOriginal;
+    void* clip = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "ClipCursor"));
+    void* pos = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32"), "SetCursorPos"));
+    MH_CreateHook(clip, reinterpret_cast<void*>(noClip), &clipOriginal); MH_EnableHook(clip);
+    MH_CreateHook(pos, reinterpret_cast<void*>(noCursorPos), &posOriginal); MH_EnableHook(pos);
     AddVectoredExceptionHandler(0, onCrash);
     installRecorder(dir);
     modLog("[test] hooks installed\n");

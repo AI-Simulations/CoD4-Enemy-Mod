@@ -2,9 +2,9 @@
 
 Video: [All Ghillied Up, but you are the enemy](https://youtu.be/j3uNsRhLxpI)
 
-**Install:** download the release zip, copy `d3d9.dll` and the `enemy` folder into the game folder (next to iw3sp.exe). Remove both to uninstall.
+**Install:** download the release zip, copy `d3d9.dll` and the `enemy` and `survival` folders into the game folder (next to iw3sp.exe). Remove them to uninstall.
 
-Mission Select > mission > "Play as: Enemy" in the difficulty window.
+Mission Select > mission > "Mode: Play as the enemy" in the difficulty window.
 
 - **All Ghillied Up** (scoutsniper): the full version, described below.
 - With the AI playing the mission's hero against you: Crew Expendable (cargoship), Blackout, Charlie Don't Surf (armada), The Bog (bog_a),
@@ -13,6 +13,68 @@ Mission Select > mission > "Play as: Enemy" in the difficulty window.
   The hero follows the mission's objectives with his squad; you take over enemy soldiers one after another and win when he dies.
   He wins if the mission ends or he holds an objective for 5 minutes. Not included: The Coup, Death from Above, Shock and Awe,
   Aftermath, Game Over (vehicle or scripted missions) and the training level.
+
+## Survival (MW3 style)
+
+Main menu > SURVIVAL: endless waves on 16 CoD4 multiplayer maps, in MW3's four tiers (a tier opens at rank 1 / 7 / 14 / 24;
+the list shows each map's best wave). Always at Regular difficulty.
+
+- Tier 1: Showdown, Crash, Vacant, Wet Work (cargoship)
+- Tier 2: Chinatown (carentan), Backlot, Bog, District (citystreets)
+- Tier 3: Broadcast, Ambush (convoy), Crossfire, Strike
+- Tier 4: Bloc, Countdown, Downpour (farm), Overgrown
+
+Left out: Shipment (too small for AI waves), Crash Snow (same map as Crash), Killhouse (tiny), Creek and Pipeline (the generated
+paths reach only part of them on foot: 116 of creek's 282 and 165 of pipeline's 237 MP spawn points; the rest is behind ladders
+and climbs the AI does not use).
+
+Waves follow MW3's tier tables (`survival/common/maps/_cod4mod_survival_tables.gsc`): OpFor infantry (easy to elite), dogs,
+martyrdom soldiers (a live grenade on death), RPG soldiers, a juggernaut stand-in (LMG or shotgun soldier with 1000 health) and
+Mi-28 attack helicopters that circle the player and fire bursts (killable by bullets and rockets, explosives count double, pays the
+MW3 chopper reward). Waves past the table repeat its last waves and grow harder. The AI hunts the player; stragglers are moved closer
+out of sight. Wave 1 waits until the player moves or holds Use ("Move or hold USE to start").
+The player has 200 health and 250 armor and starts with an M9 and frags. Kills, headshots and the wave bonus pay money and XP (1:1).
+XP and the 50 MW3 ranks are kept in `cod4mod_surv_xp` (config), the best wave per map in `cod4mod_surv_best_<map>`.
+Between waves 30 s, or hold Use away from a crate to start the next wave sooner.
+Three armories (crates, labelled on screen) open after waves 1, 2 and 3: weapons (CoD4's single-player guns: pistols, SMGs,
+shotguns, rifles, LMGs and sniper rifles, unlocked by rank), equipment (ammo, grenades, flashbangs, smoke, claymores, C4, RPG-7,
+Javelin, armor, self-revive) and air support (airstrike, friendly SAS squad).
+Self-revive ($4000; tiers 1-3 start with one): a fatal hit puts the player in last stand, prone with his pistol;
+a kill or the filled bar gets him up with his weapons back, otherwise he bleeds out. The end summary counts only money and XP earned in play.
+Hold Use at a crate to open its list: Fire next, Aim previous, Use buy, Melee or walking away closes.
+Death shows a summary; hold Use to play again, or the game returns to the main menu after 20 s.
+
+How the multiplayer maps become single-player levels (`tools/port_mp_map.py`):
+
+- Each level is a fastfile `survival/zone/surv_<map>.ff` built with OpenAssetTools' Linker from the MP map's own zone: its
+  clip map, com/gfx world and entities are copied under the SP name, and a single-player `gameworldsp` (path nodes) is created.
+  The DLL loads `surv_*` fastfiles from `survivalzone` and the level script from `survivalsurv_<map>maps`.
+- Path nodes: the map's collision (brushes, terrain, static models; solid, player, monster and AI clip) is read from the clip map;
+  a grid flood fill from the MP spawn points places a node every 64 units where a standing AI fits, links neighbours it can walk
+  between (steps up to 18 units, slopes, headroom), lifts nodes clear of sloped floors, adds traverses between nearby
+  unlinked nodes (common's wall_over_40 / wall_hop over low walls, jumpdown_40/56/96 off ledges, stepup_52 onto them)
+  and keeps the largest connected area. Ladders are not used by the AI.
+- The player starts near the middle of the team deathmatch spawns; 120 AI spawn points come from MP spawns and far nodes;
+  three armories go near the start. MP-only entities (gametype objects, MP weapons) are removed; destructible cars get their
+  SP model sets where an SP zone has them.
+- Soldiers, dogs, weapons, sounds, the Mi-28 and FX come from SP zones (village_assault, launchfacility_a, airplane, bog_b, ambush,
+  jeepride) and `common`/`common_mp` for MP techsets.
+
+Rebuild: clone OpenAssetTools v0.34.1 into `tools/oat-src` (not tracked), `git apply ../oat-src.patch` there (this project's IW3
+map-port additions in `src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp`), copy `tools/oat_build_linker.bat` to `tools/oat-src/build_linker.bat`
+and run it (Visual Studio 2022, 32-bit), then
+`python -B tools/port_mp_map.py all` (or one map: `python -B tools/port_mp_map.py backlot`). It also writes
+`src/survival_maps.h` (the menu's map list); rebuild the DLL after changing the tiers. Work files go to `mp_port/`
+(node caches per map in `mp_port/dump/<mp map>/nodes.pkl`).
+
+- Test aids: `cod4mod_surv_fast 1` (8 s intermission), `cod4mod_surv_open 1` (all armories open),
+  `cod4mod_surv_cmd` go, ready, killall, near, god, die, cash N, xp N, wave N, warp N (to armory N), buy N, next, prev, buyrow, close, mark,
+  revives N, lookheli (aim at a helicopter), shootheli (kill one). Test cash/xp is not counted in the summary.
+  The log line "surv t ..." every 10 s gives the nearest enemy and the compass sector of each enemy within 700 units.
+- `tools/survival.py` holds the shop table (`shop()`) and writes the shared `_introscreen.gsc`/`_autosave.gsc` patches;
+  the core is `survival/common/maps/_cod4mod_survival*.gsc`.
+
+## Enemy mode details and development
 
 All Ghillied Up: Kill both snipers (Price and MacMillan, AI) to win; a dead soldier is replaced by another; you lose if they reach the hotel.
 The player's soldier dies from one bullet in the head or body (soldier_health) and first starts at the church road, 6000+ units away.

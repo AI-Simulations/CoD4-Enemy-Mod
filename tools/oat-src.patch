@@ -1,0 +1,1077 @@
+diff --git a/src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp b/src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp
+index c68726a..5354e70 100644
+--- a/src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp
++++ b/src/ObjLoading/Game/IW3/ObjLoaderIW3.cpp
+@@ -25,7 +25,15 @@
+ #include "Weapon/WeaponGdtLoaderIW3.h"
+ #include "Weapon/WeaponRawLoaderIW3.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
+ #include <memory>
++#include <string>
++#include <vector>
++
++#include "Utils/Logging/Log.h"
+ 
+ using namespace IW3;
+ 
+@@ -139,9 +147,420 @@ namespace
+     }
+ } // namespace
+ 
++// ---- mp_port: MP map -> SP level (cod4-mod tools/port_mp_map.py) ----
++// A search-path file "mp_port.txt" with lines "src <mp bsp name>", "dst <sp bsp name>", "ents <search-path file>",
++// "paths <search-path file>" makes clipmap_pvs/comworld/gfxworld/mapents named dst copies of the loaded MP world (src)
++// and builds gameworldsp dst from the path node file.
++namespace mp_port3
++{
++    struct Config
++    {
++        bool loaded = false;
++        bool valid = false;
++        std::string src, dst, ents, paths;
++    };
++
++    Config& GetConfig(ISearchPath& searchPath)
++    {
++        static Config cfg;
++        if (cfg.loaded)
++            return cfg;
++        cfg.loaded = true;
++        const auto file = searchPath.Open("mp_port.txt");
++        if (!file.IsOpen())
++            return cfg;
++        std::string line;
++        while (std::getline(*file.m_stream, line))
++        {
++            if (!line.empty() && line.back() == '\r')
++                line.pop_back();
++            const auto sp = line.find(' ');
++            if (sp == std::string::npos)
++                continue;
++            const auto key = line.substr(0, sp), value = line.substr(sp + 1);
++            if (key == "src") cfg.src = value;
++            else if (key == "dst") cfg.dst = value;
++            else if (key == "ents") cfg.ents = value;
++            else if (key == "paths") cfg.paths = value;
++        }
++        cfg.valid = !cfg.src.empty() && !cfg.dst.empty();
++        return cfg;
++    }
++
++    std::string BaseName(const std::string& bsp)
++    {
++        auto s = bsp;
++        if (s.rfind("maps/", 0) == 0) s = s.substr(5);
++        if (s.size() > 7 && s.substr(s.size() - 7) == ".d3dbsp") s = s.substr(0, s.size() - 7);
++        return s;
++    }
++
++    // Copies an asset of the loaded MP zone under the new name; fixup edits the copy before its dependencies are marked.
++    template<AssetDefinition Dst_t, AssetDefinition Src_t> class RenamedCreator final : public AssetCreator<Dst_t>
++    {
++    public:
++        using fixup_t = bool (*)(typename Dst_t::Type&, MemoryManager&, ISearchPath&, AssetCreationContext&, const Config&);
++
++        RenamedCreator(Zone& zone, ISearchPath& searchPath, fixup_t fixup)
++            : m_zone(zone), m_search_path(searchPath), m_fixup(fixup)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto& cfg = GetConfig(m_search_path);
++            if (!cfg.valid || assetName != cfg.dst)
++                return AssetCreationResult::NoAction();
++            auto* existing = GameGlobalAssetPools::GetGlobalPoolsForGame(m_zone.m_game_id)->GetAsset<Src_t>(cfg.src);
++            if (!existing)
++            {
++                con::error("mp_port: source asset \"{}\" not found in the loaded zones", cfg.src);
++                return AssetCreationResult::Failure();
++            }
++            auto& memory = m_zone.Memory();
++            auto* copy = memory.Alloc<typename Dst_t::Type>();
++            static_assert(sizeof(typename Dst_t::Type) == sizeof(typename Src_t::Type));
++            std::memcpy(copy, existing->Asset(), sizeof(*copy));
++            copy->name = memory.Dup(cfg.dst.c_str());
++            if (m_fixup && !m_fixup(*copy, memory, m_search_path, context, cfg))
++                return AssetCreationResult::Failure();
++
++            AssetRegistration<Dst_t> registration(assetName, copy);
++            GlobalAssetPoolsRegistrationPreparation prep(registration, m_zone, *existing->m_zone, context);
++            AssetMarker<Dst_t> marker(prep);
++            marker.Mark(copy);
++            if (prep.Failed())
++                return AssetCreationResult::Failure();
++            auto* added = context.AddAsset(std::move(registration));
++            added->m_zone = existing->m_zone;
++            return AssetCreationResult::Success(added);
++        }
++
++    private:
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++        fixup_t m_fixup;
++    };
++
++    bool FixClipMap(clipMap_t& clip, MemoryManager&, ISearchPath&, AssetCreationContext& context, const Config& cfg)
++    {
++        auto* ents = context.LoadDependency<AssetMapEnts>(cfg.dst);
++        if (!ents)
++            return false;
++        clip.mapEnts = ents->Asset();
++        return true;
++    }
++
++    bool FixMapEnts(MapEnts& ents, MemoryManager& memory, ISearchPath& searchPath, AssetCreationContext&, const Config& cfg)
++    {
++        if (cfg.ents.empty())
++            return true;
++        const auto file = searchPath.Open(cfg.ents);
++        if (!file.IsOpen())
++        {
++            con::error("mp_port: entity file \"{}\" not found", cfg.ents);
++            return false;
++        }
++        auto* text = memory.Alloc<char>(static_cast<size_t>(file.m_length) + 1);
++        file.m_stream->read(text, file.m_length);
++        text[file.m_length] = 0;
++        ents.entityString = text;
++        ents.numEntityChars = static_cast<int>(file.m_length) + 1;
++        return true;
++    }
++
++    bool FixGfxWorld(GfxWorld& world, MemoryManager& memory, ISearchPath&, AssetCreationContext&, const Config& cfg)
++    {
++        world.baseName = memory.Dup(BaseName(cfg.dst).c_str());
++        return true;
++    }
++
++    template<typename T> bool NoFix(T&, MemoryManager&, ISearchPath&, AssetCreationContext&, const Config&)
++    {
++        return true;
++    }
++
++    // Path node file (little endian): u32 'MPP2'; u32 count; per node: f32 x, y, z, angle; u32 type; u32 links;
++    // links x (u32 node | bit 31 negotiation link, f32 dist); three u8-length strings: targetname, target, animscript.
++    class GameWorldSpCreator final : public AssetCreator<AssetGameWorldSp>
++    {
++    public:
++        GameWorldSpCreator(Zone& zone, ISearchPath& searchPath)
++            : m_zone(zone), m_search_path(searchPath)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto& cfg = GetConfig(m_search_path);
++            if (!cfg.valid || assetName != cfg.dst)
++                return AssetCreationResult::NoAction();
++            auto& memory = m_zone.Memory();
++            auto* world = memory.Alloc<GameWorldSp>();
++            std::memset(world, 0, sizeof(*world));
++            world->name = memory.Dup(cfg.dst.c_str());
++            AssetRegistration<AssetGameWorldSp> registration(assetName, world);
++            if (!cfg.paths.empty() && !LoadPaths(world->path, memory, cfg.paths, registration))
++                return AssetCreationResult::Failure();
++            return AssetCreationResult::Success(context.AddAsset(std::move(registration)));
++        }
++
++    private:
++        bool LoadPaths(PathData& path, MemoryManager& memory, const std::string& fileName, AssetRegistration<AssetGameWorldSp>& registration)
++        {
++            const auto file = m_search_path.Open(fileName);
++            if (!file.IsOpen())
++            {
++                con::error("mp_port: path file \"{}\" not found", fileName);
++                return false;
++            }
++            auto& s = *file.m_stream;
++            auto readU = [&s] { uint32_t v = 0; s.read(reinterpret_cast<char*>(&v), 4); return v; };
++            auto readF = [&s] { float v = 0; s.read(reinterpret_cast<char*>(&v), 4); return v; };
++            if (readU() != 0x3250504D)
++            {
++                con::error("mp_port: path file \"{}\" has no MPP2 header", fileName);
++                return false;
++            }
++            const auto count = readU();
++            auto readS = [&s, this, &registration]() -> uint16_t
++            {
++                const auto len = static_cast<unsigned char>(s.get());
++                if (!s || !len)
++                    return 0;
++                std::string str(len, '\0');
++                s.read(str.data(), len);
++                const auto id = m_zone.m_script_strings.AddOrGetScriptString(str);
++                registration.AddScriptString(id);
++                return id;
++            };
++            if (count == 0 || count > 8192)
++            {
++                con::error("mp_port: bad path node count {}", count);
++                return false;
++            }
++            path.nodeCount = count;
++            path.nodes = memory.Alloc<pathnode_t>(count);
++            std::memset(path.nodes, 0, sizeof(pathnode_t) * count);
++            for (auto i = 0u; i < count; i++)
++            {
++                auto& c = path.nodes[i].constant;
++                c.vOrigin[0] = readF(); c.vOrigin[1] = readF(); c.vOrigin[2] = readF();
++                c.fAngle = readF();
++                c.type = static_cast<nodeType>(readU());
++                const auto links = readU();
++                const auto rad = c.fAngle * 3.14159265f / 180.0f;
++                c.forward[0] = std::cos(rad);
++                c.forward[1] = std::sin(rad);
++                c.wOverlapNode[0] = c.wOverlapNode[1] = -1;
++                c.wChainId = c.wChainDepth = c.wChainParent = -1;
++                c.totalLinkCount = static_cast<uint16_t>(links);
++                c.Links = links ? memory.Alloc<pathlink_s>(links) : nullptr;
++                for (auto l = 0u; l < links; l++)
++                {
++                    std::memset(&c.Links[l], 0, sizeof(pathlink_s));
++                    const auto to = readU();
++                    c.Links[l].nodeNum = static_cast<uint16_t>(to & 0xFFFF);
++                    c.Links[l].negotiationLink = (to >> 31) ? 1 : 0;
++                    c.Links[l].fDist = readF();
++                }
++                c.targetname = readS();
++                c.target = readS();
++                c.animscript = readS();
++                auto& d = path.nodes[i].dynamic;
++                d.wLinkCount = static_cast<int16_t>(links);
++                d.turretEntNumber = -1;
++            }
++            if (!s)
++            {
++                con::error("mp_port: path file \"{}\" is truncated", fileName);
++                return false;
++            }
++            path.basenodes = memory.Alloc<pathbasenode_t>(count);
++            for (auto i = 0u; i < count; i++)
++            {
++                std::memcpy(path.basenodes[i].vOrigin, path.nodes[i].constant.vOrigin, sizeof(float) * 3);
++                path.basenodes[i].type = path.nodes[i].constant.type;
++            }
++            path.chainNodeCount = 0;
++            path.chainNodeForNode = nullptr;
++            path.nodeForChainNode = nullptr;
++            // Visibility approximated: every node sees every other node.
++            path.visBytes = static_cast<int>((static_cast<size_t>(count) * count + 7) / 8 + 16);
++            path.pathVis = memory.Alloc<char>(path.visBytes);
++            std::memset(path.pathVis, 0xFF, path.visBytes);
++
++            std::vector<uint16_t> ids(count);
++            for (auto i = 0u; i < count; i++)
++                ids[i] = static_cast<uint16_t>(i);
++            path.nodeTree = memory.Alloc<pathnode_tree_t>(2 * count + 1);
++            int used = 0;
++            Build(path, memory, ids, 0, count, used);
++            path.nodeTreeCount = used;
++            return true;
++        }
++
++        static pathnode_tree_t* Build(PathData& path, MemoryManager& memory, std::vector<uint16_t>& ids, size_t begin, size_t end, int& used)
++        {
++            auto* t = &path.nodeTree[used++];
++            const auto n = end - begin;
++            if (n <= 16)
++            {
++                t->axis = -1;
++                t->dist = 0;
++                t->u.s.nodeCount = static_cast<int>(n);
++                t->u.s.nodes = memory.Alloc<uint16_t>(std::max<size_t>(n, 1));
++                std::copy(ids.begin() + begin, ids.begin() + end, t->u.s.nodes);
++                return t;
++            }
++            float mins[2] = {1e9f, 1e9f}, maxs[2] = {-1e9f, -1e9f};
++            for (auto i = begin; i < end; i++)
++                for (auto a = 0; a < 2; a++)
++                {
++                    mins[a] = std::min(mins[a], path.nodes[ids[i]].constant.vOrigin[a]);
++                    maxs[a] = std::max(maxs[a], path.nodes[ids[i]].constant.vOrigin[a]);
++                }
++            const int axis = (maxs[0] - mins[0]) >= (maxs[1] - mins[1]) ? 0 : 1;
++            const auto mid = begin + n / 2;
++            std::nth_element(ids.begin() + begin, ids.begin() + mid, ids.begin() + end,
++                             [&path, axis](uint16_t a, uint16_t b) { return path.nodes[a].constant.vOrigin[axis] < path.nodes[b].constant.vOrigin[axis]; });
++            t->axis = axis;
++            t->dist = path.nodes[ids[mid]].constant.vOrigin[axis];
++            t->u.child[0] = Build(path, memory, ids, begin, mid, used);
++            t->u.child[1] = Build(path, memory, ids, mid, end, used);
++            return t;
++        }
++
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++    };
++
++    void DumpNodes(Zone& zone)
++    {
++        // MP_PORT_DUMPNODES=<gameworldsp name>=<file>: "index x y z type radius minuse spawnflags animscript linkCount link[:negotiation]..."
++        const char* dump = std::getenv("MP_PORT_DUMPNODES");
++        if (!dump)
++            return;
++        const std::string spec(dump);
++        const auto eq = spec.find('=');
++        auto* gw = eq == std::string::npos ? nullptr : GameGlobalAssetPools::GetGlobalPoolsForGame(zone.m_game_id)->GetAsset<AssetGameWorldSp>(spec.substr(0, eq));
++        FILE* f = nullptr;
++        if (!gw || fopen_s(&f, spec.substr(eq + 1).c_str(), "w") || !f)
++        {
++            con::error("mp_port: cannot dump path nodes for {}", spec);
++            return;
++        }
++        const auto& path = gw->Asset()->path;
++        auto str = [gw](uint16_t s) { return s ? gw->m_zone->m_script_strings.CValue(s) : "-"; };
++        for (auto i = 0u; i < path.nodeCount; i++)
++        {
++            const auto& n = path.nodes[i].constant;
++            fprintf(f, "%u %g %g %g %d %g %g %d %s %s %s %u", i, n.vOrigin[0], n.vOrigin[1], n.vOrigin[2], static_cast<int>(n.type), n.fRadius, n.minUseDistSq,
++                    n.spawnflags, str(n.animscript), str(n.targetname), str(n.target), n.totalLinkCount);
++            for (auto l = 0u; l < n.totalLinkCount; l++)
++                fprintf(f, " %u:%d:%g", n.Links[l].nodeNum, n.Links[l].negotiationLink, n.Links[l].fDist);
++            fprintf(f, "\n");
++        }
++        fprintf(f, "chainNodeCount %u visBytes %d nodeTreeCount %d\n", path.chainNodeCount, path.visBytes, path.nodeTreeCount);
++        fclose(f);
++        con::info("mp_port: dumped {} path nodes of {}", path.nodeCount, spec.substr(0, eq));
++    }
++
++    void DumpClip(Zone& zone)
++    {
++        // MP_PORT_DUMPCLIP=<clipmap name>=<file>, little endian: u32 brushes; per brush f32 mins[3], maxs[3]; i32 contents;
++        // u32 sides; sides x f32 normal[3], dist (non-axial sides); then u32 triangles; per triangle f32 v0[3], v1[3], v2[3]; i32 contents;
++        // then u32 static models; per model f32 absmin[3], absmax[3].
++        const char* dump = std::getenv("MP_PORT_DUMPCLIP");
++        if (!dump)
++            return;
++        const std::string spec(dump);
++        const auto eq = spec.find('=');
++        const clipMap_t* clip = nullptr;
++        if (eq != std::string::npos)
++        {
++            auto* pools = GameGlobalAssetPools::GetGlobalPoolsForGame(zone.m_game_id);
++            if (auto* a = pools->GetAsset<AssetClipMap>(spec.substr(0, eq)))
++                clip = a->Asset();
++            else if (auto* b = pools->GetAsset<AssetClipMapPvs>(spec.substr(0, eq)))
++                clip = b->Asset();
++        }
++        FILE* f = nullptr;
++        if (!clip || fopen_s(&f, spec.substr(eq + 1).c_str(), "wb") || !f)
++        {
++            con::error("mp_port: cannot dump clipmap {}", spec);
++            return;
++        }
++        auto put = [f](const void* p, size_t n) { fwrite(p, 1, n, f); };
++        const uint32_t nb = clip->numBrushes;
++        put(&nb, 4);
++        for (auto b = 0u; b < nb; b++)
++        {
++            const auto& br = clip->brushes[b];
++            put(br.mins, 12);
++            put(br.maxs, 12);
++            put(&br.contents, 4);
++            const uint32_t ns = br.numsides;
++            put(&ns, 4);
++            for (auto s = 0u; s < ns; s++)
++            {
++                put(br.sides[s].plane->normal, 12);
++                put(&br.sides[s].plane->dist, 4);
++            }
++        }
++        std::vector<int> triContents(clip->triCount, 0);
++        std::vector<bool> seen(clip->triCount, false);
++        for (auto t = 0; t < clip->aabbTreeCount; t++)
++        {
++            const auto& tree = clip->aabbTrees[t];
++            if (tree.childCount || tree.u.partitionIndex < 0 || tree.u.partitionIndex >= clip->partitionCount)
++                continue;
++            const auto& part = clip->partitions[tree.u.partitionIndex];
++            const int contents = tree.materialIndex < clip->numMaterials ? clip->materials[tree.materialIndex].contentFlags : 1;
++            for (auto k = 0; k < static_cast<int>(part.triCount); k++)
++                if (part.firstTri + k < clip->triCount)
++                {
++                    seen[part.firstTri + k] = true;
++                    triContents[part.firstTri + k] |= contents;
++                }
++        }
++        const uint32_t nt = static_cast<uint32_t>(std::count(seen.begin(), seen.end(), true));
++        put(&nt, 4);
++        for (auto t = 0; t < clip->triCount; t++)
++        {
++            if (!seen[t])
++                continue;
++            for (auto k = 0; k < 3; k++)
++                put(&clip->verts[clip->triIndices[3 * t + k]], 12);
++            put(&triContents[t], 4);
++        }
++        const uint32_t nm = clip->numStaticModels;
++        put(&nm, 4);
++        for (auto m = 0u; m < nm; m++)
++        {
++            put(clip->staticModelList[m].absmin, 12);
++            put(clip->staticModelList[m].absmax, 12);
++        }
++        fclose(f);
++        con::info("mp_port: dumped {} brushes, {} triangles, {} static models of {}", nb, nt, nm, spec.substr(0, eq));
++    }
++
++    void Configure(AssetCreatorCollection& collection, Zone& zone, ISearchPath& searchPath)
++    {
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetClipMapPvs, AssetClipMapPvs>>(zone, searchPath, FixClipMap));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetMapEnts, AssetMapEnts>>(zone, searchPath, FixMapEnts));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetComWorld, AssetComWorld>>(zone, searchPath, NoFix<ComWorld>));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetGfxWorld, AssetGfxWorld>>(zone, searchPath, FixGfxWorld));
++        collection.AddAssetCreator(std::make_unique<GameWorldSpCreator>(zone, searchPath));
++        DumpNodes(zone);
++        DumpClip(zone);
++    }
++} // namespace mp_port3
++
+ void ObjLoader::ConfigureCreatorCollection(AssetCreatorCollection& collection, Zone& zone, ISearchPath& searchPath, IGdtQueryable& gdt) const
+ {
+     ConfigureDefaultCreators(collection, zone);
++    mp_port3::Configure(collection, zone, searchPath);
+     ConfigureLoaders(collection, zone, searchPath, gdt);
+     ConfigureGlobalAssetPoolsLoaders(collection, zone);
+ }
+diff --git a/src/ObjLoading/Game/IW4/ObjLoaderIW4.cpp b/src/ObjLoading/Game/IW4/ObjLoaderIW4.cpp
+index 11629bc..52470e8 100644
+--- a/src/ObjLoading/Game/IW4/ObjLoaderIW4.cpp
++++ b/src/ObjLoading/Game/IW4/ObjLoaderIW4.cpp
+@@ -32,6 +32,11 @@
+ #include "Weapon/RawLoaderWeaponIW4.h"
+ 
+ #include <memory>
++#include <cstdlib>
++#include <cstring>
++#include <set>
++#include <unordered_map>
++#include "Utils/Logging/Log.h"
+ 
+ using namespace IW4;
+ 
+@@ -173,9 +178,602 @@ namespace
+     }
+ } // namespace
+ 
++
++// ---- mp_port: MP map -> SP level (tools/port_mp_map.py) ----
++// A search-path file "mp_port.txt" with lines "src <mp bsp name>", "dst <sp bsp name>", "ents <search-path file>",
++// "paths <search-path file>" makes the clipmap/comworld/fxworld/gfxworld/mapents named dst copies of the loaded MP
++// world (src), and builds gameworldsp dst from the path node file plus the MP glass data.
++#include <cmath>
++#include <sstream>
++#include <vector>
++#include <algorithm>
++
++namespace mp_port
++{
++    struct Config
++    {
++        bool loaded = false;
++        bool valid = false;
++        std::string src, dst, ents, paths;
++        std::set<std::string> surfs;
++    };
++
++    Config& GetConfig(ISearchPath& searchPath)
++    {
++        static Config cfg;
++        if (cfg.loaded)
++            return cfg;
++        cfg.loaded = true;
++        const auto file = searchPath.Open("mp_port.txt");
++        if (!file.IsOpen())
++            return cfg;
++        std::string line;
++        while (std::getline(*file.m_stream, line))
++        {
++            if (!line.empty() && line.back() == '\r')
++                line.pop_back();
++            const auto sp = line.find(' ');
++            if (sp == std::string::npos)
++                continue;
++            const auto key = line.substr(0, sp), value = line.substr(sp + 1);
++            if (key == "src") cfg.src = value;
++            else if (key == "dst") cfg.dst = value;
++            else if (key == "ents") cfg.ents = value;
++            else if (key == "paths") cfg.paths = value;
++            else if (key == "surfs") cfg.surfs.insert(value);
++        }
++        cfg.valid = !cfg.src.empty() && !cfg.dst.empty();
++        return cfg;
++    }
++
++    std::string BaseName(const std::string& bsp)
++    {
++        auto s = bsp;
++        if (s.rfind("maps/", 0) == 0) s = s.substr(5);
++        if (s.size() > 7 && s.substr(s.size() - 7) == ".d3dbsp") s = s.substr(0, s.size() - 7);
++        return s;
++    }
++
++    // Copies an asset of the loaded MP zone under the new name; fixup edits the copy before its dependencies are marked.
++    template<AssetDefinition Dst_t, AssetDefinition Src_t> class RenamedCreator final : public AssetCreator<Dst_t>
++    {
++    public:
++        using fixup_t = bool (*)(typename Dst_t::Type&, Zone&, MemoryManager&, ISearchPath&, AssetCreationContext&, const Config&);
++
++        RenamedCreator(Zone& zone, ISearchPath& searchPath, fixup_t fixup)
++            : m_zone(zone), m_search_path(searchPath), m_fixup(fixup)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto& cfg = GetConfig(m_search_path);
++            if (!cfg.valid || assetName != cfg.dst)
++                return AssetCreationResult::NoAction();
++            auto* existing = GameGlobalAssetPools::GetGlobalPoolsForGame(m_zone.m_game_id)->GetAsset<Src_t>(cfg.src);
++            if (!existing)
++            {
++                con::error("mp_port: source asset \"{}\" not found in the loaded zones", cfg.src);
++                return AssetCreationResult::Failure();
++            }
++            auto& memory = m_zone.Memory();
++            auto* copy = memory.Alloc<typename Dst_t::Type>();
++            static_assert(sizeof(typename Dst_t::Type) == sizeof(typename Src_t::Type));
++            std::memcpy(copy, existing->Asset(), sizeof(*copy));
++            copy->name = memory.Dup(cfg.dst.c_str());
++            if (m_fixup && !m_fixup(*copy, m_zone, memory, m_search_path, context, cfg))
++                return AssetCreationResult::Failure();
++
++            AssetRegistration<Dst_t> registration(assetName, copy);
++            GlobalAssetPoolsRegistrationPreparation prep(registration, m_zone, *existing->m_zone, context);
++            AssetMarker<Dst_t> marker(prep);
++            marker.Mark(copy);
++            if (prep.Failed())
++                return AssetCreationResult::Failure();
++            auto* added = context.AddAsset(std::move(registration));
++            added->m_zone = existing->m_zone;
++            return AssetCreationResult::Success(added);
++        }
++
++    private:
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++        fixup_t m_fixup;
++    };
++
++
++    // A non-SP xmodel whose inline surfs share a name with SP common.ff surfs: the game ignores the copy
++    // ("Ignoring asset ... xmodelsurfs") and the level zone unload then frees the shared buffers.
++    // The copy written here carries the surfs under an "mp_" name.
++    class XModelSurfsCreator final : public AssetCreator<AssetXModel>
++    {
++    public:
++        XModelSurfsCreator(Zone& zone, ISearchPath& searchPath)
++            : m_zone(zone), m_search_path(searchPath)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto& cfg = GetConfig(m_search_path);
++            if (!cfg.valid || cfg.surfs.empty())
++                return AssetCreationResult::NoAction();
++            auto* existing = GameGlobalAssetPools::GetGlobalPoolsForGame(m_zone.m_game_id)->GetAsset<AssetXModel>(assetName);
++            if (!existing || !existing->m_zone)
++                return AssetCreationResult::NoAction();
++            const auto& zoneName = existing->m_zone->m_name;
++            if (zoneName == "common" || zoneName == "code_post_gfx" || zoneName == "code_pre_gfx")
++                return AssetCreationResult::NoAction();
++            const auto* src = existing->Asset();
++            bool clash = false;
++            for (auto i = 0u; i < src->numLods && i < 4; i++)
++                clash |= src->lodInfo[i].modelSurfs && src->lodInfo[i].modelSurfs->name && cfg.surfs.contains(src->lodInfo[i].modelSurfs->name);
++            if (!clash)
++                return AssetCreationResult::NoAction();
++
++            auto& memory = m_zone.Memory();
++            auto* copy = memory.Alloc<XModel>();
++            std::memcpy(copy, src, sizeof(*copy));
++            std::unordered_map<const XModelSurfs*, XModelSurfs*> renamed;
++            for (auto i = 0u; i < copy->numLods && i < 4; i++)
++            {
++                auto* surfs = copy->lodInfo[i].modelSurfs;
++                if (!surfs || !surfs->name || !cfg.surfs.contains(surfs->name))
++                    continue;
++                auto& dst = renamed[surfs];
++                if (!dst)
++                {
++                    dst = memory.Alloc<XModelSurfs>();
++                    std::memcpy(dst, surfs, sizeof(*dst));
++                    dst->name = memory.Dup((std::string("mp_") + surfs->name).c_str());
++                }
++                copy->lodInfo[i].modelSurfs = dst;
++            }
++
++            AssetRegistration<AssetXModel> registration(assetName, copy);
++            GlobalAssetPoolsRegistrationPreparation prep(registration, m_zone, *existing->m_zone, context);
++            AssetMarker<AssetXModel> marker(prep);
++            marker.Mark(copy);
++            if (prep.Failed())
++                return AssetCreationResult::Failure();
++            auto* added = context.AddAsset(std::move(registration));
++            added->m_zone = existing->m_zone;
++            return AssetCreationResult::Success(added);
++        }
++
++    private:
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++    };
++
++    bool FixClipMap(clipMap_t& clip, Zone&, MemoryManager&, ISearchPath&, AssetCreationContext& context, const Config& cfg)
++    {
++        auto* ents = context.LoadDependency<AssetMapEnts>(cfg.dst);
++        if (!ents)
++            return false;
++        clip.mapEnts = ents->Asset();
++        return true;
++    }
++
++    bool FixMapEnts(MapEnts& ents, Zone&, MemoryManager& memory, ISearchPath& searchPath, AssetCreationContext&, const Config& cfg)
++    {
++        if (cfg.ents.empty())
++            return true;
++        const auto file = searchPath.Open(cfg.ents);
++        if (!file.IsOpen())
++        {
++            con::error("mp_port: entity file \"{}\" not found", cfg.ents);
++            return false;
++        }
++        auto* text = memory.Alloc<char>(static_cast<size_t>(file.m_length) + 1);
++        file.m_stream->read(text, file.m_length);
++        text[file.m_length] = 0;
++        ents.entityString = text;
++        ents.numEntityChars = static_cast<int>(file.m_length) + 1;
++        return true;
++    }
++
++    bool FixGfxWorld(GfxWorld& world, Zone&, MemoryManager& memory, ISearchPath&, AssetCreationContext&, const Config& cfg)
++    {
++        world.baseName = memory.Dup(BaseName(cfg.dst).c_str());
++        return true;
++    }
++
++    template<typename T> bool NoFix(T&, Zone&, MemoryManager&, ISearchPath&, AssetCreationContext&, const Config&)
++    {
++        return true;
++    }
++
++    // Path node file (little endian): u32 count; per node: f32 x, y, z, angle; u32 type; u32 links; links x (u32 node, f32 dist).
++    // Version 2 starts with u32 'MPP2' (0x3250504D) before the count; its link node numbers carry bit 31 for a negotiation
++    // link (traverse begin -> end) and each node ends with three u8-length strings: targetname, target, animscript.
++    class GameWorldSpCreator final : public AssetCreator<AssetGameWorldSp>
++    {
++    public:
++        GameWorldSpCreator(Zone& zone, ISearchPath& searchPath)
++            : m_zone(zone), m_search_path(searchPath)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto& cfg = GetConfig(m_search_path);
++            if (!cfg.valid || assetName != cfg.dst)
++                return AssetCreationResult::NoAction();
++            auto& memory = m_zone.Memory();
++            auto* world = memory.Alloc<GameWorldSp>();
++            std::memset(world, 0, sizeof(*world));
++            world->name = memory.Dup(cfg.dst.c_str());
++            AssetRegistration<AssetGameWorldSp> registration(assetName, world);
++
++            if (auto* mp = GameGlobalAssetPools::GetGlobalPoolsForGame(m_zone.m_game_id)->GetAsset<AssetGameWorldMp>(cfg.src); mp && mp->Asset()->g_glassData)
++            {
++                auto* glass = memory.Alloc<G_GlassData>();
++                std::memcpy(glass, mp->Asset()->g_glassData, sizeof(*glass));
++                glass->glassNames = memory.Alloc<G_GlassName>(std::max(1u, glass->glassNameCount));
++                for (auto i = 0u; i < glass->glassNameCount; i++)
++                {
++                    glass->glassNames[i] = mp->Asset()->g_glassData->glassNames[i];
++                    const auto str = m_zone.m_script_strings.AddOrGetScriptString(mp->m_zone->m_script_strings.CValue(glass->glassNames[i].name));
++                    glass->glassNames[i].name = str;
++                    registration.AddScriptString(str);
++                }
++                world->g_glassData = glass;
++            }
++
++            if (!cfg.paths.empty() && !LoadPaths(world->path, memory, cfg.paths, registration))
++                return AssetCreationResult::Failure();
++            return AssetCreationResult::Success(context.AddAsset(std::move(registration)));
++        }
++
++    private:
++        bool LoadPaths(PathData& path, MemoryManager& memory, const std::string& fileName, AssetRegistration<AssetGameWorldSp>& registration)
++        {
++            const auto file = m_search_path.Open(fileName);
++            if (!file.IsOpen())
++            {
++                con::error("mp_port: path file \"{}\" not found", fileName);
++                return false;
++            }
++            auto& s = *file.m_stream;
++            auto readU = [&s] { uint32_t v = 0; s.read(reinterpret_cast<char*>(&v), 4); return v; };
++            auto readF = [&s] { float v = 0; s.read(reinterpret_cast<char*>(&v), 4); return v; };
++            auto count = readU();
++            const bool v2 = count == 0x3250504D;
++            if (v2)
++                count = readU();
++            auto readS = [&s, this, &registration]() -> uint16_t
++            {
++                const auto len = static_cast<unsigned char>(s.get());
++                if (!s || !len)
++                    return 0;
++                std::string str(len, '\0');
++                s.read(str.data(), len);
++                const auto id = m_zone.m_script_strings.AddOrGetScriptString(str);
++                registration.AddScriptString(id);
++                return id;
++            };
++            if (count == 0 || count > 8192)
++            {
++                con::error("mp_port: bad path node count {}", count);
++                return false;
++            }
++            path.nodeCount = count;
++            path.nodes = memory.Alloc<pathnode_t>(count);
++            std::memset(path.nodes, 0, sizeof(pathnode_t) * count);
++            for (auto i = 0u; i < count; i++)
++            {
++                auto& c = path.nodes[i].constant;
++                c.vOrigin[0] = readF(); c.vOrigin[1] = readF(); c.vOrigin[2] = readF();
++                c.fAngle = readF();
++                c.type = static_cast<nodeType>(readU());
++                const auto links = readU();
++                const auto rad = c.fAngle * 3.14159265f / 180.0f;
++                c.forward[0] = std::cos(rad);
++                c.forward[1] = std::sin(rad);
++                c.wOverlapNode[0] = c.wOverlapNode[1] = -1;
++                c.totalLinkCount = static_cast<uint16_t>(links);
++                c.Links = links ? memory.Alloc<pathlink_s>(links) : nullptr;
++                for (auto l = 0u; l < links; l++)
++                {
++                    std::memset(&c.Links[l], 0, sizeof(pathlink_s));
++                    const auto to = readU();
++                    c.Links[l].nodeNum = static_cast<uint16_t>(to & 0xFFFF);
++                    c.Links[l].negotiationLink = (to >> 31) ? 1 : 0;
++                    c.Links[l].fDist = readF();
++                }
++                if (v2)
++                {
++                    c.targetname = readS();
++                    c.target = readS();
++                    c.animscript = readS();
++                }
++                auto& d = path.nodes[i].dynamic;
++                d.wLinkCount = static_cast<int16_t>(links);
++                d.turretEntNumber = -1;
++            }
++            if (!s)
++            {
++                con::error("mp_port: path file \"{}\" is truncated", fileName);
++                return false;
++            }
++            path.basenodes = memory.Alloc<pathbasenode_t>(count);
++            for (auto i = 0u; i < count; i++)
++            {
++                std::memcpy(path.basenodes[i].vOrigin, path.nodes[i].constant.vOrigin, sizeof(float) * 3);
++                path.basenodes[i].type = path.nodes[i].constant.type;
++            }
++            // no chain nodes, as in the stock SP maps (chainNodeCount 0)
++            path.chainNodeCount = 0;
++            path.chainNodeForNode = nullptr;
++            path.nodeForChainNode = nullptr;
++            // Visibility approximated: every node sees every other node.
++            path.visBytes = static_cast<int>((static_cast<size_t>(count) * count + 7) / 8 + 16);
++            path.pathVis = memory.Alloc<char>(path.visBytes);
++            std::memset(path.pathVis, 0xFF, path.visBytes);
++
++            std::vector<uint16_t> ids(count);
++            for (auto i = 0u; i < count; i++)
++                ids[i] = static_cast<uint16_t>(i);
++            path.nodeTree = memory.Alloc<pathnode_tree_t>(2 * count + 1);
++            int used = 0;
++            Build(path, memory, ids, 0, count, used);
++            path.nodeTreeCount = used;
++            return true;
++        }
++
++        static pathnode_tree_t* Build(PathData& path, MemoryManager& memory, std::vector<uint16_t>& ids, size_t begin, size_t end, int& used)
++        {
++            auto* t = &path.nodeTree[used++];
++            const auto n = end - begin;
++            if (n <= 16)
++            {
++                t->axis = -1;
++                t->dist = 0;
++                t->u.s.nodeCount = static_cast<int>(n);
++                t->u.s.nodes = memory.Alloc<uint16_t>(std::max<size_t>(n, 1));
++                std::copy(ids.begin() + begin, ids.begin() + end, t->u.s.nodes);
++                return t;
++            }
++            float mins[2] = {1e9f, 1e9f}, maxs[2] = {-1e9f, -1e9f};
++            for (auto i = begin; i < end; i++)
++                for (auto a = 0; a < 2; a++)
++                {
++                    mins[a] = std::min(mins[a], path.nodes[ids[i]].constant.vOrigin[a]);
++                    maxs[a] = std::max(maxs[a], path.nodes[ids[i]].constant.vOrigin[a]);
++                }
++            const int axis = (maxs[0] - mins[0]) >= (maxs[1] - mins[1]) ? 0 : 1;
++            const auto mid = begin + n / 2;
++            std::nth_element(ids.begin() + begin, ids.begin() + mid, ids.begin() + end,
++                             [&path, axis](uint16_t a, uint16_t b) { return path.nodes[a].constant.vOrigin[axis] < path.nodes[b].constant.vOrigin[axis]; });
++            t->axis = axis;
++            t->dist = path.nodes[ids[mid]].constant.vOrigin[axis];
++            t->u.child[0] = Build(path, memory, ids, begin, mid, used);
++            t->u.child[1] = Build(path, memory, ids, mid, end, used);
++            return t;
++        }
++
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++    };
++
++    // Sound aliases (OAT has no IW4 alias loader): search-path file "sndalias/<alias>.txt" with lines
++    // "copy <loaded alias>" (channel, volume, curve and flags come from its first entry), optional "vol <0..1>",
++    // and one "file <dir> <name>" per variant: streamed files the game reads from sound/<dir>/<name>.
++    class SoundAliasCreator final : public AssetCreator<AssetSound>
++    {
++    public:
++        SoundAliasCreator(Zone& zone, ISearchPath& searchPath)
++            : m_zone(zone), m_search_path(searchPath)
++        {
++        }
++
++        AssetCreationResult CreateAsset(const std::string& assetName, AssetCreationContext& context) override
++        {
++            const auto file = m_search_path.Open("sndalias/" + assetName + ".txt");
++            if (!file.IsOpen())
++                return AssetCreationResult::NoAction();
++            std::string line, ref;
++            float vol = -1;
++            std::vector<std::pair<std::string, std::string>> files;
++            while (std::getline(*file.m_stream, line))
++            {
++                std::istringstream in(line);
++                std::string key;
++                in >> key;
++                if (key == "copy")
++                    in >> ref;
++                else if (key == "vol")
++                    in >> vol;
++                else if (key == "file")
++                {
++                    std::string dir, name;
++                    in >> dir >> name;
++                    files.emplace_back(dir, name);
++                }
++            }
++            auto* existing = ref.empty() ? nullptr : GameGlobalAssetPools::GetGlobalPoolsForGame(m_zone.m_game_id)->GetAsset<AssetSound>(ref);
++            if (!existing || !existing->Asset()->head || files.empty())
++            {
++                con::error("sndalias {}: template \"{}\" not loaded or no files", assetName, ref);
++                return AssetCreationResult::Failure();
++            }
++            auto& memory = m_zone.Memory();
++            auto* list = memory.Alloc<snd_alias_list_t>();
++            list->aliasName = memory.Dup(assetName.c_str());
++            list->count = static_cast<int>(files.size());
++            list->head = memory.Alloc<snd_alias_t>(files.size());
++            for (auto i = 0u; i < files.size(); i++)
++            {
++                auto& a = list->head[i];
++                std::memcpy(&a, existing->Asset()->head, sizeof(a));
++                a.aliasName = list->aliasName;
++                a.subtitle = nullptr;
++                a.secondaryAliasName = nullptr;
++                a.chainAliasName = nullptr;
++                a.sequence = 0;
++                a.probability = 1.0f;
++                if (vol >= 0)
++                    a.volMin = a.volMax = vol;
++                a.soundFile = memory.Alloc<SoundFile>();
++                a.soundFile->type = SAT_STREAMED;
++                a.soundFile->exists = 1;
++                a.soundFile->u.streamSnd.dir = memory.Dup(files[i].first.c_str());
++                a.soundFile->u.streamSnd.name = memory.Dup(files[i].second.c_str());
++            }
++            AssetRegistration<AssetSound> registration(assetName, list);
++            GlobalAssetPoolsRegistrationPreparation prep(registration, m_zone, *existing->m_zone, context);
++            AssetMarker<AssetSound> marker(prep);
++            marker.Mark(list);
++            if (prep.Failed())
++                return AssetCreationResult::Failure();
++            auto* added = context.AddAsset(std::move(registration));
++            added->m_zone = existing->m_zone;
++            return AssetCreationResult::Success(added);
++        }
++
++    private:
++        Zone& m_zone;
++        ISearchPath& m_search_path;
++    };
++
++    void Configure(AssetCreatorCollection& collection, Zone& zone, ISearchPath& searchPath)
++    {
++        collection.AddAssetCreator(std::make_unique<SoundAliasCreator>(zone, searchPath));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetClipMapMp, AssetClipMapMp>>(zone, searchPath, FixClipMap));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetMapEnts, AssetMapEnts>>(zone, searchPath, FixMapEnts));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetComWorld, AssetComWorld>>(zone, searchPath, NoFix<ComWorld>));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetFxWorld, AssetFxWorld>>(zone, searchPath, NoFix<FxWorld>));
++        collection.AddAssetCreator(std::make_unique<RenamedCreator<AssetGfxWorld, AssetGfxWorld>>(zone, searchPath, FixGfxWorld));
++        collection.AddAssetCreator(std::make_unique<GameWorldSpCreator>(zone, searchPath));
++        collection.AddAssetCreator(std::make_unique<XModelSurfsCreator>(zone, searchPath));
++
++        // MP_PORT_DUMPNODES=<gameworldsp name>=<file>: writes that loaded world's path nodes as text lines
++        // "index x y z type linkCount link..." (used to pick connected survival spawn points on stock maps).
++        if (const char* dump = std::getenv("MP_PORT_DUMPNODES"))
++        {
++            const std::string spec(dump);
++            const auto eq = spec.find('=');
++            auto* gw = eq == std::string::npos ? nullptr : GameGlobalAssetPools::GetGlobalPoolsForGame(zone.m_game_id)->GetAsset<AssetGameWorldSp>(spec.substr(0, eq));
++            FILE* f = nullptr;
++            if (gw && !fopen_s(&f, spec.substr(eq + 1).c_str(), "w") && f)
++            {
++                const auto& path = gw->Asset()->path;
++                for (auto i = 0u; i < path.nodeCount; i++)
++                {
++                    const auto& n = path.nodes[i].constant;
++                    fprintf(f, "%u %g %g %g %d %u", i, n.vOrigin[0], n.vOrigin[1], n.vOrigin[2], static_cast<int>(n.type), n.totalLinkCount);
++                    for (auto l = 0u; l < n.totalLinkCount; l++)
++                        fprintf(f, " %u", n.Links[l].nodeNum);
++                    fprintf(f, "\n");
++                }
++                fclose(f);
++                // "<file>.extra": per node chain/radius fields; "<file>.tree": the node tree, one line per tree node
++                if (!fopen_s(&f, (spec.substr(eq + 1) + ".extra").c_str(), "w") && f)
++                {
++                    for (auto i = 0u; i < path.nodeCount; i++)
++                    {
++                        const auto& n = path.nodes[i].constant;
++                        fprintf(f, "%u radius %g minuse %g overlap %d %d flags %d chainfor %d", i, n.fRadius, n.minUseDistSq, n.wOverlapNode[0], n.wOverlapNode[1], n.spawnflags, i < path.chainNodeCount ? path.chainNodeForNode[i] : -1);
++                        auto str = [gw](uint16_t s) { return s ? gw->m_zone->m_script_strings.CValue(s) : "-"; };
++                        fprintf(f, " targetname %s target %s animscript %s func %d links", str(n.targetname), str(n.target), str(n.animscript), n.animscriptfunc);
++                        for (auto l = 0u; l < n.totalLinkCount; l++)
++                            fprintf(f, " %u:%d:%d:%d", n.Links[l].nodeNum, n.Links[l].negotiationLink, n.Links[l].flags, n.Links[l].disconnectCount);
++                        fprintf(f, "\n");
++                    }
++                    fprintf(f, "chainNodeCount %d visBytes %d nodeTreeCount %d\n", path.chainNodeCount, path.visBytes, path.nodeTreeCount);
++                    fclose(f);
++                }
++                if (!fopen_s(&f, (spec.substr(eq + 1) + ".tree").c_str(), "w") && f)
++                {
++                    for (auto t = 0; t < path.nodeTreeCount; t++)
++                    {
++                        const auto& tn = path.nodeTree[t];
++                        if (tn.axis < 0)
++                        {
++                            fprintf(f, "%d leaf %d", t, tn.u.s.nodeCount);
++                            for (auto k = 0; k < tn.u.s.nodeCount; k++)
++                                fprintf(f, " %u", tn.u.s.nodes[k]);
++                        }
++                        else
++                            fprintf(f, "%d split %d %g %d %d", t, tn.axis, tn.dist, static_cast<int>(tn.u.child[0] - path.nodeTree), static_cast<int>(tn.u.child[1] - path.nodeTree));
++                        fprintf(f, "\n");
++                    }
++                    fclose(f);
++                }
++                con::info("mp_port: dumped {} path nodes of {}", path.nodeCount, spec.substr(0, eq));
++            }
++            else
++                con::error("mp_port: cannot dump path nodes for {}", spec);
++        }
++
++        // MP_PORT_DUMPCLIP=<clipmap_mp name>=<file>: the loaded MP collision for traverse detection (port_mp_map.py),
++        // little endian: u32 brushes; per brush f32 mid[3], half[3]; i32 contents; u32 sides; sides x f32 normal[3], dist;
++        // then u32 triangles; per triangle f32 v0[3], v1[3], v2[3]; i32 contents.
++        if (const char* dump = std::getenv("MP_PORT_DUMPCLIP"))
++        {
++            const std::string spec(dump);
++            const auto eq = spec.find('=');
++            auto* cm = eq == std::string::npos ? nullptr : GameGlobalAssetPools::GetGlobalPoolsForGame(zone.m_game_id)->GetAsset<AssetClipMapMp>(spec.substr(0, eq));
++            FILE* f = nullptr;
++            if (cm && !fopen_s(&f, spec.substr(eq + 1).c_str(), "wb") && f)
++            {
++                const auto* clip = cm->Asset();
++                auto put = [f](const void* p, size_t n) { fwrite(p, 1, n, f); };
++                const uint32_t nb = clip->numBrushes;
++                put(&nb, 4);
++                for (auto b = 0u; b < nb; b++)
++                {
++                    put(clip->brushBounds[b].midPoint.v, 12);
++                    put(clip->brushBounds[b].halfSize.v, 12);
++                    put(&clip->brushContents[b], 4);
++                    const uint32_t ns = clip->brushes[b].numsides;
++                    put(&ns, 4);
++                    for (auto s = 0u; s < ns; s++)
++                    {
++                        put(clip->brushes[b].sides[s].plane->normal, 12);
++                        put(&clip->brushes[b].sides[s].plane->dist, 4);
++                    }
++                }
++                std::vector<int> triContents(clip->triCount, 0);
++                std::vector<bool> seen(clip->triCount, false);
++                for (auto t = 0; t < clip->aabbTreeCount; t++)
++                {
++                    const auto& tree = clip->aabbTrees[t];
++                    if (tree.childCount || tree.u.partitionIndex < 0 || tree.u.partitionIndex >= clip->partitionCount)
++                        continue;
++                    const auto& part = clip->partitions[tree.u.partitionIndex];
++                    const int contents = tree.materialIndex < clip->numMaterials ? clip->materials[tree.materialIndex].contents : 1;
++                    for (auto k = 0; k < static_cast<unsigned char>(part.triCount); k++)
++                        if (part.firstTri + k < clip->triCount)
++                        {
++                            seen[part.firstTri + k] = true;
++                            triContents[part.firstTri + k] |= contents;
++                        }
++                }
++                const uint32_t nt = static_cast<uint32_t>(std::count(seen.begin(), seen.end(), true));
++                put(&nt, 4);
++                for (auto t = 0; t < clip->triCount; t++)
++                {
++                    if (!seen[t])
++                        continue;
++                    for (auto k = 0; k < 3; k++)
++                        put(clip->verts[clip->triIndices[3 * t + k]].v, 12);
++                    put(&triContents[t], 4);
++                }
++                fclose(f);
++                con::info("mp_port: dumped {} brushes, {} triangles of {}", nb, nt, spec.substr(0, eq));
++            }
++            else
++                con::error("mp_port: cannot dump clipmap {}", spec);
++        }
++    }
++} // namespace mp_port
++
+ void ObjLoader::ConfigureCreatorCollection(AssetCreatorCollection& collection, Zone& zone, ISearchPath& searchPath, IGdtQueryable& gdt) const
+ {
+     ConfigureDefaultCreators(collection, zone);
++    mp_port::Configure(collection, zone, searchPath);
+     ConfigureLoaders(collection, zone, searchPath, gdt);
+     ConfigureGlobalAssetPoolsLoaders(collection, zone);
+ }
+diff --git a/src/ObjLoading/Parsing/Menu/Sequence/ItemScopeSequences.cpp b/src/ObjLoading/Parsing/Menu/Sequence/ItemScopeSequences.cpp
+index 5b2e884..36ea47f 100644
+--- a/src/ObjLoading/Parsing/Menu/Sequence/ItemScopeSequences.cpp
++++ b/src/ObjLoading/Parsing/Menu/Sequence/ItemScopeSequences.cpp
+@@ -854,8 +854,10 @@ void ItemScopeSequences::AddSequences(const FeatureLevel featureLevel, const boo
+     AddSequence(std::make_unique<GenericStringPropertySequence>("dvar",
+                                                                 [](const MenuFileParserState* state, const TokenPos& pos, const std::string& value)
+                                                                 {
+-                                                                    ItemScopeOperations::EnsureHasEditFieldFeatures(
+-                                                                        *state->m_current_item, state->m_feature_level, pos);
++                                                                    // any item type can carry a dvar (IW4 multi and dvarenum options items)
++                                                                    if (state->m_current_item->m_feature_type == CommonItemFeatureType::NONE)
++                                                                        ItemScopeOperations::EnsureHasEditFieldFeatures(
++                                                                            *state->m_current_item, state->m_feature_level, pos);
+                                                                     state->m_current_item->m_dvar = value;
+                                                                 }));
+     AddSequence(std::make_unique<GenericStringPropertySequence>("focusSound",

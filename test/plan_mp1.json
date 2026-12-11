@@ -1,0 +1,1 @@
+{"seconds":160,"args":["+set","developer","1","+set","developer_script","1","+set","logfile","0"],"cmds":[[20,"set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap surv_backlot"],[50,"test_shot"],[52,"set cod4mod_surv_cmd god"],[53,"set cod4mod_surv_cmd go"],[80,"test_shot"],[100,"test_shot"],[130,"test_shot"],[150,"test_shot"]]}

@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 void addText(const char* text); // queues a console command
-bool hasEnemyMode(const std::string& map);
+bool hasMode(const char* folder, const std::string& map); // folder: "enemy" or "survival"
 std::string gameDvar(const char* name);
 void modLog(const std::string& line);
 void installMenu();

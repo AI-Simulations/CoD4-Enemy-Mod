@@ -1,0 +1,60 @@
+{
+ "seconds": 120,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   20,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap village_assault"
+  ],
+  [
+   45,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   48,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   50,
+   "set cod4mod_surv_cmd wave 6"
+  ],
+  [
+   52,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   55,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   58,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   62,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   80,
+   "test_shot"
+  ],
+  [
+   90,
+   "test_shot"
+  ],
+  [
+   100,
+   "test_shot"
+  ]
+ ]
+}

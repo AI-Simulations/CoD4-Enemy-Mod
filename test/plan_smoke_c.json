@@ -1,0 +1,276 @@
+{
+ "seconds": 371,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   20,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap icbm"
+  ],
+  [
+   44,
+   "set cod4mod_surv_cmd cash 20000"
+  ],
+  [
+   47,
+   "test_shot"
+  ],
+  [
+   53,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   65,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   70,
+   "test_shot"
+  ],
+  [
+   72,
+   "set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   73,
+   "+activate"
+  ],
+  [
+   74,
+   "-activate"
+  ],
+  [
+   75,
+   "test_shot"
+  ],
+  [
+   76,
+   "set cod4mod_surv_cmd close"
+  ],
+  [
+   77,
+   "set cod4mod_surv_cmd wave 6"
+  ],
+  [
+   78,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   81,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   84,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   87,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   105,
+   "set cod4mod_surv_cmd lookheli"
+  ],
+  [
+   105.3,
+   "test_shot"
+  ],
+  [
+   112,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap sniperescape"
+  ],
+  [
+   136,
+   "set cod4mod_surv_cmd cash 20000"
+  ],
+  [
+   139,
+   "test_shot"
+  ],
+  [
+   145,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   157,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   162,
+   "test_shot"
+  ],
+  [
+   164,
+   "set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   165,
+   "+activate"
+  ],
+  [
+   166,
+   "-activate"
+  ],
+  [
+   167,
+   "test_shot"
+  ],
+  [
+   168,
+   "set cod4mod_surv_cmd close"
+  ],
+  [
+   169,
+   "set cod4mod_surv_cmd wave 6"
+  ],
+  [
+   170,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   173,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   176,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   179,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   197,
+   "set cod4mod_surv_cmd lookheli"
+  ],
+  [
+   197.3,
+   "test_shot"
+  ],
+  [
+   204,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap bog_b"
+  ],
+  [
+   228,
+   "set cod4mod_surv_cmd cash 20000"
+  ],
+  [
+   231,
+   "test_shot"
+  ],
+  [
+   237,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   249,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   254,
+   "test_shot"
+  ],
+  [
+   256,
+   "set cod4mod_surv_cmd warp 0"
+  ],
+  [
+   257,
+   "+activate"
+  ],
+  [
+   258,
+   "-activate"
+  ],
+  [
+   259,
+   "test_shot"
+  ],
+  [
+   260,
+   "set cod4mod_surv_cmd close"
+  ],
+  [
+   261,
+   "set cod4mod_surv_cmd wave 6"
+  ],
+  [
+   262,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   265,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   268,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   271,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   289,
+   "set cod4mod_surv_cmd lookheli"
+  ],
+  [
+   289.3,
+   "test_shot"
+  ],
+  [
+   296,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap hunted"
+  ],
+  [
+   324,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   326,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   328,
+   "set cod4mod_surv_cmd wave 3"
+  ],
+  [
+   330,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   333,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   336,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   340,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   356,
+   "set cod4mod_surv_cmd near"
+  ],
+  [
+   360,
+   "test_shot"
+  ],
+  [
+   366,
+   "test_shot"
+  ]
+ ]
+}

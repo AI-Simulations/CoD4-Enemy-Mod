@@ -10,3 +10,9 @@ video/
 .codegraph/
 __pycache__/
 *.zip
+mp_port/build/
+mp_port/dump/
+survival/zone/
+tools/oat-src/
+survival/common/maps/_introscreen.gsc
+survival/common/maps/_autosave.gsc

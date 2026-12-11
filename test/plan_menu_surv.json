@@ -1,0 +1,1 @@
+{"seconds":40,"args":["+set","developer","1","+set","developer_script","1","+set","logfile","0"],"cmds":[[20,"set ui_load_level village_defend"],[22,"openmenu popmenu_difficulty"],[25,"test_shot"],[27,"test_menus"],[29,"set cod4mod_enemy 2"],[31,"test_shot"]]}

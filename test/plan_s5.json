@@ -1,0 +1,116 @@
+{
+ "seconds": 175,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0"
+ ],
+ "cmds": [
+  [
+   20,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap village_assault"
+  ],
+  [
+   44,
+   "set cod4mod_surv_cmd cash 20000"
+  ],
+  [
+   45,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   48,
+   "test_shot"
+  ],
+  [
+   52,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   54,
+   "set cod4mod_surv_cmd wave 6"
+  ],
+  [
+   56,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   59,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   62,
+   "set cod4mod_surv_cmd killall"
+  ],
+  [
+   66,
+   "set cod4mod_surv_cmd ready"
+  ],
+  [
+   84,
+   "set cod4mod_surv_cmd lookheli"
+  ],
+  [
+   84.3,
+   "test_shot"
+  ],
+  [
+   90,
+   "set cod4mod_surv_cmd lookheli"
+  ],
+  [
+   90.3,
+   "test_shot"
+  ],
+  [
+   92,
+   "set cod4mod_surv_cmd shootheli"
+  ],
+  [
+   94,
+   "test_shot"
+  ],
+  [
+   98,
+   "set cod4mod_surv_cmd die"
+  ],
+  [
+   100,
+   "test_shot"
+  ],
+  [
+   106,
+   "test_shot"
+  ],
+  [
+   114,
+   "test_shot"
+  ],
+  [
+   118,
+   "set cod4mod_surv_cmd die"
+  ],
+  [
+   120,
+   "test_shot"
+  ],
+  [
+   130,
+   "test_shot"
+  ],
+  [
+   140,
+   "test_shot"
+  ],
+  [
+   152,
+   "test_shot"
+  ]
+ ]
+}

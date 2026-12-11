@@ -24,6 +24,23 @@ k.SetProcessAffinityMask.argtypes = [w.HANDLE, ctypes.c_size_t]
 k.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]; k.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
 k.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 from pycaw.pycaw import AudioUtilities
+import threading
+
+
+def audio(mute, pid, timeout=3.0):
+    """Mutes/unmutes the game's audio session in a helper thread: a hung pycaw/COM call cannot stall the run.
+    Returns True when the session was found and set in time."""
+    done = []
+    def work():
+        import comtypes
+        comtypes.CoInitialize()
+        try:
+            for s in AudioUtilities.GetAllSessions():
+                if s.ProcessId == pid: s.SimpleAudioVolume.SetMute(mute, None); done.append(1)
+        except Exception as e: done.append(0); print("audio:", repr(e)[:200], flush=True) if not getattr(audio, "said", 0) and not setattr(audio, "said", 1) else None
+        finally: comtypes.CoUninitialize()
+    th = threading.Thread(target=work, daemon=True); th.start(); th.join(timeout)
+    return 1 in done
 for attempt in range(195): # another session's game goes first
     busy = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout.lower()
     for pid in os.environ.get("COD4MOD_IGNORE_PID", "").split(): # a hung copy without a window does not count
@@ -41,6 +58,7 @@ if not desk: raise SystemExit("no desktop: %d" % ctypes.get_last_error())
 pi = PI(); muted = False
 try:
     shutil.copy2(os.path.join(ROOT, "build", "test", "d3d9.dll"), DLL)
+    if os.path.exists(os.path.join(GAME, "__iw3sp")): os.remove(os.path.join(GAME, "__iw3sp")) # left by a killed run: the game would ask for safe mode
     si = SI(); si.cb = ctypes.sizeof(si); si.lpDesktop = "Cod4Tests"
     args = [os.path.join(GAME, "iw3sp.exe"), "+set", "r_fullscreen", "0", "+set", "r_mode", "640x480",
         "+set", "com_maxfps", "30", "+set", "snd_volume", "0", "+set", "com_introPlayed", "1", "+set", "com_recommendedSet", "1",
@@ -52,13 +70,19 @@ try:
     if not k.CreateProcessW(None, ctypes.create_unicode_buffer(subprocess.list2cmdline(args)), None, None, False, 0x4000, None, GAME, ctypes.byref(si), ctypes.byref(pi)):
         raise SystemExit("start error %d" % ctypes.get_last_error())
     k.SetProcessAffinityMask(pi.hProcess, 0x7F)
-    t0 = time.time(); cmds = list(plan.get("cmds", [])); code = w.DWORD(); seen = 0
+    limit = plan["seconds"] + 60 + (90 if plan.get("record") else 0)
+    def watchdog(): # whatever hangs (pycaw, the game, PIL): unmute, end the game and exit
+        print("watchdog: run exceeded %ds, killing the game; unmuted" % limit, audio(0, pi.pid, 2.0), flush=True)
+        k.TerminateProcess(pi.hProcess, 1)
+        mark = os.path.join(GAME, "__iw3sp")
+        if os.path.exists(mark): os.remove(mark)
+        os._exit(3)
+    dog = threading.Timer(limit, watchdog); dog.daemon = True; dog.start()
+    t0 = time.time(); cmds = list(plan.get("cmds", [])); code = w.DWORD(); seen = 0; next_mute = 0.0
     while time.time() - t0 < plan["seconds"]:
-        try:
-            if not muted or int(time.time() * 4) % 8 == 0:
-                for s in AudioUtilities.GetAllSessions():
-                    if s.ProcessId == pi.pid: s.SimpleAudioVolume.SetMute(1, None); muted = True
-        except Exception: pass
+        if time.time() >= next_mute: # until muted every 0.5 s, then every 2 s (the session can be recreated)
+            muted = audio(1, pi.pid) or muted
+            next_mute = time.time() + (2.0 if muted else 0.5)
         if k.WaitForSingleObject(pi.hProcess, 50) == 0: break
         if cmds and time.time() - t0 >= cmds[0][0] and not os.path.exists(os.path.join(OUT, "cmd.txt")):
             tmp = os.path.join(OUT, "cmd.tmp")
@@ -67,6 +91,7 @@ try:
         if plan.get("until") and os.path.exists(LOG) and os.path.getsize(LOG) != seen:
             seen = os.path.getsize(LOG)
             if plan["until"] in open(LOG, errors="replace").read(): time.sleep(plan.get("after", 2)); break
+    if plan.get("hang_test"): time.sleep(10 ** 6) # checks the watchdog
     if plan.get("record"):
         open(os.path.join(OUT, "cmd.tmp"), "w").write("test_rec stop"); os.replace(os.path.join(OUT, "cmd.tmp"), os.path.join(OUT, "cmd.txt")); t1 = time.time()
         while time.time() - t1 < 80 and "[rec] stop" not in open(LOG, errors="replace").read(): time.sleep(0.5)
@@ -84,10 +109,7 @@ try:
     print("ran %.0fs exit 0x%x muted %s" % (time.time() - t0, code.value, muted), flush=True)
 finally:
     if pi.hProcess:
-        try:
-            for s in AudioUtilities.GetAllSessions():
-                if s.ProcessId == pi.pid: k.TerminateProcess(pi.hProcess, 1); s.SimpleAudioVolume.SetMute(0, None)
-        except Exception: pass
+        print("unmuted", audio(0, pi.pid), flush=True) # unmute first: Windows keeps an app's mute for its next start (snd_volume 0 keeps it silent)
         k.TerminateProcess(pi.hProcess, 1); k.WaitForSingleObject(pi.hProcess, 5000)
     mark = os.path.join(GAME, "__iw3sp")
     if os.path.exists(mark): os.remove(mark)

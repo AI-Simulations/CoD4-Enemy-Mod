@@ -1,0 +1,83 @@
+{
+ "seconds": 95,
+ "args": [
+  "+set",
+  "developer",
+  "1",
+  "+set",
+  "developer_script",
+  "1",
+  "+set",
+  "logfile",
+  "0",
+  "+set",
+  "r_mode",
+  "1280x720"
+ ],
+ "cmds": [
+  [
+   20,
+   "set cod4mod_surv_fast 1;set cod4mod_surv_open 1;set cod4mod_enemy 2;spdevmap village_defend"
+  ],
+  [
+   44,
+   "set cod4mod_surv_cmd god"
+  ],
+  [
+   45,
+   "set cod4mod_surv_cmd cash 20000"
+  ],
+  [
+   47,
+   "test_shot"
+  ],
+  [
+   50,
+   "set cod4mod_surv_cmd go"
+  ],
+  [
+   56,
+   "test_shot"
+  ],
+  [
+   58,
+   "set cod4mod_surv_cmd warp 1"
+  ],
+  [
+   59,
+   "+activate"
+  ],
+  [
+   60,
+   "-activate"
+  ],
+  [
+   61,
+   "set cod4mod_surv_cmd next"
+  ],
+  [
+   61.5,
+   "set cod4mod_surv_cmd next"
+  ],
+  [
+   62.5,
+   "test_shot"
+  ],
+  [
+   63,
+   "set cod4mod_surv_cmd close"
+  ],
+  [
+   66,
+   "set cod4mod_surv_cmd die"
+  ],
+  [
+   69,
+   "test_shot"
+  ],
+  [
+   80,
+   "test_shot"
+  ]
+ ]
+}
